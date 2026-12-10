@@ -1,0 +1,18 @@
+name: Managed build and offline tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  managed:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build managed source
+        shell: powershell
+        run: ./build.ps1 -ManagedOnly
+      - name: Run offline checks
+        shell: powershell
+        run: ./test.ps1

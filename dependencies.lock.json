@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "packages": [
+    {
+      "name": "AntdUI",
+      "version": "2.4.19",
+      "url": "https://api.nuget.org/v3-flatcontainer/antdui/2.4.19/antdui.2.4.19.nupkg",
+      "file": "AntdUI.2.4.19.nupkg",
+      "sha256": "82b1ebc2c91409ead4becf9e3674454e4e0df6f2ab21600be9ce02f5b5576820",
+      "entry": "lib/net48/AntdUI.dll",
+      "output": "AntdUI.dll"
+    },
+    {
+      "name": "Mono.Cecil",
+      "version": "0.11.6",
+      "url": "https://api.nuget.org/v3-flatcontainer/mono.cecil/0.11.6/mono.cecil.0.11.6.nupkg",
+      "file": "Mono.Cecil.0.11.6.nupkg",
+      "sha256": "d2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5",
+      "entry": "lib/net40/Mono.Cecil.dll",
+      "output": "Mono.Cecil.dll"
+    }
+  ],
+  "optimizer": {
+    "name": "TBH-Optimizer",
+    "version": "1.1.4",
+    "url": "https://github.com/Rupelio/TBH-Optimizer/releases/download/v1.1.4/optimizer.exe",
+    "file": "optimizer-1.1.4.exe",
+    "sha256": "dc61a33aef338b2b87b92258a4a27d45fc11bec161965e9454944de605cee430"
+  }
+}

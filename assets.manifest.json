@@ -1,0 +1,326 @@
+{
+  "schema": 1,
+  "game_version": "1.3.2",
+  "files": [
+    {
+      "name": "act_boss_0.png",
+      "sha256": "9b3204b884eefa7c2d6f53ad2fa7ef04996a535180942c36c3389aacb0715e2a",
+      "bytes": 546
+    },
+    {
+      "name": "act_boss_1.png",
+      "sha256": "34a58cf44b426383e8d79ec003e95199db6d2ee478ca18761794959b0fce9d98",
+      "bytes": 516
+    },
+    {
+      "name": "act_boss_10.png",
+      "sha256": "d18f387e36685546c97d8f95091401fca04c9faea3d7de724c37b9a4efb27035",
+      "bytes": 540
+    },
+    {
+      "name": "act_boss_11.png",
+      "sha256": "d18f387e36685546c97d8f95091401fca04c9faea3d7de724c37b9a4efb27035",
+      "bytes": 540
+    },
+    {
+      "name": "act_boss_2.png",
+      "sha256": "d13aeaf28f3ee065ea516f8ad3da433a0f35e2d58cbd4d8460c0707fa8c5a0f3",
+      "bytes": 576
+    },
+    {
+      "name": "act_boss_3.png",
+      "sha256": "ba71de2f19fae64177d271766030f5595e5ae2e7c63839babf5f7b95c2655e7a",
+      "bytes": 568
+    },
+    {
+      "name": "act_boss_4.png",
+      "sha256": "24f1c5d2c692f3d62ca657d67e7ce31edfdae04773887e7421585087a4233556",
+      "bytes": 585
+    },
+    {
+      "name": "act_boss_5.png",
+      "sha256": "bd8caf0ce513d15e8a21c67b0216700e6dca998c54bba6dfa2d8172c4d6048e0",
+      "bytes": 489
+    },
+    {
+      "name": "act_boss_6.png",
+      "sha256": "d18f387e36685546c97d8f95091401fca04c9faea3d7de724c37b9a4efb27035",
+      "bytes": 540
+    },
+    {
+      "name": "act_boss_7.png",
+      "sha256": "d18f387e36685546c97d8f95091401fca04c9faea3d7de724c37b9a4efb27035",
+      "bytes": 540
+    },
+    {
+      "name": "act_boss_8.png",
+      "sha256": "d18f387e36685546c97d8f95091401fca04c9faea3d7de724c37b9a4efb27035",
+      "bytes": 540
+    },
+    {
+      "name": "act_boss_9.png",
+      "sha256": "d18f387e36685546c97d8f95091401fca04c9faea3d7de724c37b9a4efb27035",
+      "bytes": 540
+    },
+    {
+      "name": "act_boss_plague_0.png",
+      "sha256": "db44f689121b68496e59a01240f3b127897bed173335525eed014eea2a88e957",
+      "bytes": 967
+    },
+    {
+      "name": "act_boss_plague_1.png",
+      "sha256": "1d6fc30abce2b04f3c3d4cc14a7224d2bdd6202e509b905a0e6224768fe8fe13",
+      "bytes": 885
+    },
+    {
+      "name": "act_boss_plague_10.png",
+      "sha256": "f86233027c6736c24a48657966bf3f0b94f83980d2bcefbf48a2bf1786134ac3",
+      "bytes": 757
+    },
+    {
+      "name": "act_boss_plague_11.png",
+      "sha256": "f86233027c6736c24a48657966bf3f0b94f83980d2bcefbf48a2bf1786134ac3",
+      "bytes": 757
+    },
+    {
+      "name": "act_boss_plague_2.png",
+      "sha256": "5a304194cf2e0d3c9c0472b6445ce55cdcbca7d6271602a828dc31e740866aa6",
+      "bytes": 1037
+    },
+    {
+      "name": "act_boss_plague_3.png",
+      "sha256": "7e1dadf2d29a7a3c212564aaac9116109543fe4b894019c3f7139d06a8919c45",
+      "bytes": 956
+    },
+    {
+      "name": "act_boss_plague_4.png",
+      "sha256": "7f3c9654cb0ce1bc4d7ea2280ad2b395b80fd072232b66d2dc97cbc9cd9d9219",
+      "bytes": 799
+    },
+    {
+      "name": "act_boss_plague_5.png",
+      "sha256": "2e5d0fdf5a94aeabf76c33065457014ff3e708c9b53dc34c68d102574ac4c2be",
+      "bytes": 602
+    },
+    {
+      "name": "act_boss_plague_6.png",
+      "sha256": "f86233027c6736c24a48657966bf3f0b94f83980d2bcefbf48a2bf1786134ac3",
+      "bytes": 757
+    },
+    {
+      "name": "act_boss_plague_7.png",
+      "sha256": "f86233027c6736c24a48657966bf3f0b94f83980d2bcefbf48a2bf1786134ac3",
+      "bytes": 757
+    },
+    {
+      "name": "act_boss_plague_8.png",
+      "sha256": "f86233027c6736c24a48657966bf3f0b94f83980d2bcefbf48a2bf1786134ac3",
+      "bytes": 757
+    },
+    {
+      "name": "act_boss_plague_9.png",
+      "sha256": "f86233027c6736c24a48657966bf3f0b94f83980d2bcefbf48a2bf1786134ac3",
+      "bytes": 757
+    },
+    {
+      "name": "analytics-current.json",
+      "sha256": "0bea380ea710b5ba4cb6b99e710078aeac880521de106c18f96be179ed6dda2e",
+      "bytes": 698130
+    },
+    {
+      "name": "blue-palette.txt",
+      "sha256": "c9253410d60433743a34c9ff872148e3d3fe2bad3d640fa9d78cdc4ccd539863",
+      "bytes": 590
+    },
+    {
+      "name": "blue_chest.png",
+      "sha256": "d42e5d826759ead85323a069b262950d176b02f5343bea40e67a81166b9868f2",
+      "bytes": 460
+    },
+    {
+      "name": "blue_chest_open.png",
+      "sha256": "7aea8adb36b1d4f8b3a9270d0c4ae074925cc4b062f0b3388199b5b07dcc49d9",
+      "bytes": 592
+    },
+    {
+      "name": "brown_chest.png",
+      "sha256": "0f048e388dd75454ebe48d7a73e1ef9dd8aee29b85364d31784ad9c1a4be855a",
+      "bytes": 352
+    },
+    {
+      "name": "corrosion-pollution-counter.png",
+      "sha256": "6d14bc13a0f42c59c799b3c56b127f6ddeb82d41e22ebbe8feb0574298cc62d0",
+      "bytes": 5049
+    },
+    {
+      "name": "corrosion-tooltip-labels.png",
+      "sha256": "7a936bc1706ffc34e5df1693fdc10c1c9bdeebdce6786594f32e184c0618eed8",
+      "bytes": 14176
+    },
+    {
+      "name": "corrosion_idle.png",
+      "sha256": "f83d3293ba4a71025a4f8a6ae58b0f48805147f21e4b346f6aa9bd03288b4323",
+      "bytes": 3146
+    },
+    {
+      "name": "corrosion_menu.png",
+      "sha256": "5b40ff277e0057be53ddbd398beaae0e27f0d8caeca02484428ca91f421a5d7d",
+      "bytes": 1665
+    },
+    {
+      "name": "corrosion_mode.png",
+      "sha256": "599e1165152a5c543cc7b1f36e3fb7ca82ef6c6ff6f682ff57b0f075eba04c45",
+      "bytes": 1053
+    },
+    {
+      "name": "corrosion_unchecked.png",
+      "sha256": "40a1de778fb3f35f11dc50b64802b81f35041fb03eecaeb608138539876e2595",
+      "bytes": 187
+    },
+    {
+      "name": "cube.png",
+      "sha256": "e60d20e39235c14d2a8a4b572b0ec4d52700120ffedb128e3169b1e06b24167d",
+      "bytes": 2103
+    },
+    {
+      "name": "cube_category_menu_corner.png",
+      "sha256": "0460a1540e2e8c853391475c43884a13334378f34c58bfb79695ab2e2a520a1c",
+      "bytes": 241
+    },
+    {
+      "name": "cube_idle_action.png",
+      "sha256": "172fa2724b595358ac29c7beee02b92b7349587bd4ecc0e65dc4128dd56a632b",
+      "bytes": 1061
+    },
+    {
+      "name": "cube_idle_recipe.png",
+      "sha256": "0429cca438d2f7a24dbd65aeee78239f362256710ddb955b4f42a035d858d4db",
+      "bytes": 5185
+    },
+    {
+      "name": "empty_slot.png",
+      "sha256": "c65fe03e675db73a8c8bfe8cf8e8fe29301bb481936d0893747daf6aad613d4b",
+      "bytes": 346
+    },
+    {
+      "name": "equipment.png",
+      "sha256": "3425f38d485b0cec8b71380adec367548a57f5f0bebc3e4531beacbbae2c85c5",
+      "bytes": 321
+    },
+    {
+      "name": "equipment_bright.png",
+      "sha256": "0d2ecc045b3a24fbf96f1d90ad984426b5289de5e75e469115ffb623c8031b59",
+      "bytes": 327
+    },
+    {
+      "name": "equipment_ready.png",
+      "sha256": "88e8c41d063c7419c9e240f99daf01e3135265e1deb453e86bc397e70d8cafdf",
+      "bytes": 345
+    },
+    {
+      "name": "grade-common.png",
+      "sha256": "2f33f0836e54cfcb2b1535924387f4e93eb42f12703d3243cd1628a2086015b9",
+      "bytes": 881
+    },
+    {
+      "name": "grade-legendary.png",
+      "sha256": "ec2459b596baaccffdb592bcf125b73a3207d05c348e5a8301ac88e611d3cf70",
+      "bytes": 877
+    },
+    {
+      "name": "grade-rare.png",
+      "sha256": "59d706459bdd25b15f758bd6bba08b1aedfef2e3cbe037df2bbe5427ec2d5b4e",
+      "bytes": 850
+    },
+    {
+      "name": "grade-uncommon.png",
+      "sha256": "fe247aa7bf456f0f00c6a530f91fb98c033c884fa4b9c83efe472f6e4d56a56b",
+      "bytes": 716
+    },
+    {
+      "name": "green-palette.txt",
+      "sha256": "92e24c99dd3af120cc5cb21b2d58d1b2ffef60e71c09bc03109b2c5093d4b859",
+      "bytes": 606
+    },
+    {
+      "name": "hero.png",
+      "sha256": "4152f65fa9f3d694dd043eb001914e335a45faf3ee5af80c4444e01dac7e2bfe",
+      "bytes": 2450
+    },
+    {
+      "name": "hero_toggle_closed.png",
+      "sha256": "d9defaae9a5ce5bae84a8eff268c02e61a1f372c8870b66a109cb36a68cd2399",
+      "bytes": 233
+    },
+    {
+      "name": "hero_toggle_open.png",
+      "sha256": "1ae05707671e1dded000c23aaac07872cac3fd83ed7918b90597a3ac32b84c14",
+      "bytes": 226
+    },
+    {
+      "name": "inventory_expand.png",
+      "sha256": "0af53f67caede1bba07e8a5f5a3a62143c1d417b6abd0969ab498254f6fa4aab",
+      "bytes": 266
+    },
+    {
+      "name": "plague_blue_chest.png",
+      "sha256": "8d771cee825e4268f6f97077e1740cc1c08e763b36a934f72978fe20547eceda",
+      "bytes": 586
+    },
+    {
+      "name": "plague_blue_chest_open.png",
+      "sha256": "37bb9159742d91618fe92274b3dc6c6466c354245cac08ad5815df16cef22a07",
+      "bytes": 407
+    },
+    {
+      "name": "plague_boss_chest.png",
+      "sha256": "c62d69e8fe09072de981b159b0ef46d497a531377d89eb0c2574f9869b80c602",
+      "bytes": 789
+    },
+    {
+      "name": "plague_boss_chest_open.png",
+      "sha256": "0e311a009ea2f3e5c7a99592303997ca149ce48bde94e293727414f04edf0c86",
+      "bytes": 573
+    },
+    {
+      "name": "plague_brown_chest.png",
+      "sha256": "d96e21a8a6b85dfbb0ea1a3361b77988e87f1b1cbc2b44dd2068c3f8a3935095",
+      "bytes": 442
+    },
+    {
+      "name": "plague_brown_chest_open.png",
+      "sha256": "81bde8ecddd1aeaa6f01ea4e573d2acd30d10c65c0ec5bb0c3c855ce0f455cd8",
+      "bytes": 429
+    },
+    {
+      "name": "server_retry_heading.png",
+      "sha256": "c05ca9624e5b4a9e879816a1d9280c757ed579be6a54bcbab36cbc24b884d2d7",
+      "bytes": 1553
+    },
+    {
+      "name": "server_retry_message.png",
+      "sha256": "9d9d7c036659589bff1d65e92d6e79ba532a1c65b422d868a951690803379184",
+      "bytes": 3574
+    },
+    {
+      "name": "stash.png",
+      "sha256": "cc11a4248cb030efd050d5f51cdeb8be934fcb641a9750c4f87bc01141da4254",
+      "bytes": 2088
+    },
+    {
+      "name": "synthesis.png",
+      "sha256": "90a5584bc4fcdb0cb42984469ff30535e39e6a5824686eda88112fc0ca24d54f",
+      "bytes": 1001
+    },
+    {
+      "name": "synthesis_menu.png",
+      "sha256": "26cf8bcae4e9cf14521610ce97e7363d847ddae51a2016322887a7d9904dfb72",
+      "bytes": 1171
+    },
+    {
+      "name": "unchecked.png",
+      "sha256": "941f88cf0d9c0dc7560b54666d270531a8f74efc24a5b480cdac77ae48bab27d",
+      "bytes": 165
+    }
+  ]
+}

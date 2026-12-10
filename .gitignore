@@ -1,0 +1,27 @@
+# Generated outputs and dependency caches
+/.cache/
+/build/
+/dist/
+/local-assets/
+**/bin/
+**/obj/
+**/.build/
+
+# Player state and diagnostic captures
+*.es3
+*.dpapi
+*.log
+*.jsonl
+*.dmp
+*.tmp
+*.user
+*.suo
+.env
+.env.*
+warehouse-pages.ini
+window-placement.json
+运行记录.txt
+异常详情.txt
+提示读取失败.png
+.vs/
+.vscode/
