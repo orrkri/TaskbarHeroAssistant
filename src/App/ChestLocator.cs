@@ -4,7 +4,9 @@ using System.Threading;
 
 internal static class ChestLocator
 {
-	private static readonly Template ClosedBlue = new Template("blue_chest");
+	// The progress fill changes two columns on the left and four on the
+	// right of this sprite. Keep its 28px body and check the bubble separately.
+	private static readonly Template ClosedBlue = new Template("blue_chest", new Rectangle(2, 0, 28, 20));
 
 	private static readonly Template OpenBlue = new Template("blue_chest_open");
 
@@ -30,7 +32,16 @@ internal static class ChestLocator
 			throw new ArgumentNullException("frame");
 		}
 		Rectangle area = new Rectangle(0, Math.Max(0, frame.H - 240), frame.W, Math.Min(240, frame.H));
-		return (Find(frame, ClosedBlue, 12, 4, "蓝箱", area, token) ?? Find(frame, OpenBlue, 12, 2, "蓝箱", area, token) ?? Find(frame, Brown, 15, 7, "棕箱", area, token) ?? Find(frame, PlagueBlue, 12, 4, "瘟疫蓝箱", area, token) ?? Find(frame, PlagueBrown, 15, 7, "瘟疫棕箱", area, token) ?? Find(frame, PlagueBlueOpen, 15, 8, "瘟疫蓝箱", area, token, true) ?? Find(frame, PlagueBrownOpen, 15, 6, "瘟疫棕箱", area, token) ?? Find(frame, PlagueBoss, 13, 2, "瘟疫首领箱", area, token) ?? Find(frame, PlagueBossOpen, 15, 6, "瘟疫首领箱", area, token, true)) ?? BossChestFinder.Find(frame, token);
+		return Find(frame, ClosedBlue, 14, 4, "蓝箱", area, token)
+			?? Find(frame, OpenBlue, 12, 2, "蓝箱", area, token)
+			?? Find(frame, Brown, 15, 7, "棕箱", area, token)
+			?? Find(frame, PlagueBlue, 12, 4, "瘟疫蓝箱", area, token)
+			?? Find(frame, PlagueBrown, 15, 7, "瘟疫棕箱", area, token)
+			?? Find(frame, PlagueBlueOpen, 15, 8, "瘟疫蓝箱", area, token, true)
+			?? Find(frame, PlagueBrownOpen, 15, 6, "瘟疫棕箱", area, token)
+			?? Find(frame, PlagueBoss, 13, 2, "瘟疫首领箱", area, token)
+			?? Find(frame, PlagueBossOpen, 15, 6, "瘟疫首领箱", area, token, true)
+			?? BossChestFinder.Find(frame, token);
 	}
 
 	private static ChestTarget Find(Pixels frame, Template icon, int left, int top, string kind, Rectangle area, CancellationToken token, bool wideLid = false)

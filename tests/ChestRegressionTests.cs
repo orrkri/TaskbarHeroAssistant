@@ -40,6 +40,26 @@ internal static class ChestRegressionTests
         app = Assembly.LoadFrom(args[0]);
         AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender,ResolveEventArgs e) { return new AssemblyName(e.Name).Name == app.GetName().Name ? app : null; };
         string assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
+        foreach (string sample in new[] {"progress", "pair"}) {
+            string path = Path.Combine(args[1], "v140-blue-" + sample + ".png");
+            if (!File.Exists(path)) { Console.WriteLine("SKIP local blue " + sample); continue; }
+            using (var capture = new Bitmap(path)) {
+                var bounds = new Rectangle(sample=="pair" ? 389 : 421, 726, 56, 38);
+                var target = Expect(capture, "蓝箱", bounds);
+                var matches = target.GetType().GetMethod("Matches", Members);
+                using (var changed = (Bitmap)capture.Clone()) {
+                    using (var g=Graphics.FromImage(changed))
+                        g.FillRectangle(Brushes.Black, bounds.Left+18, bounds.Top+6, 20, 15);
+                    Check(!(bool)matches.Invoke(target,new[]{Pixels(changed)}),"changed chest inside intact bubble");
+                }
+                using (var g=Graphics.FromImage(capture)) {
+                    g.FillRectangle(Brushes.Black,bounds.Left,bounds.Top,12,38);
+                    g.FillRectangle(Brushes.Black,bounds.Left+46,bounds.Top,10,38);
+                }
+                Check(!(bool)matches.Invoke(target,new[]{Pixels(capture)}),"chest without its bubble");
+                if(sample=="progress") Check(Find(capture,CancellationToken.None)==null,"isolated chest must be ignored");
+            }
+        }
         foreach (string sample in new[] {"full", "brown"}) {
             string path = Path.Combine(args[1], "v140-plague-" + sample + ".png");
             if (!File.Exists(path)) { Console.WriteLine("SKIP local capture " + sample); continue; }

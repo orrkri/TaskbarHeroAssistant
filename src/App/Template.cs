@@ -16,6 +16,14 @@ internal sealed class Template
 		}
 	}
 
+	internal Template(string name, Rectangle region) : this(name)
+	{
+		using (Bitmap core = P.Crop(region))
+		{
+			P = new Pixels(core);
+		}
+	}
+
 	internal bool Matches(Pixels f, int x, int y)
 	{
 		if (x < 0 || y < 0 || x + P.W > f.W || y + P.H > f.H)
