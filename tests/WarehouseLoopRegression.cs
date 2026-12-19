@@ -96,6 +96,70 @@ public static class WarehouseLoopRegression
         for(int y=0;y<35;y++)for(int x=0;x<36;x++)if(Math.Abs(inactiveThree.GetPixel(x,y).R-198)<=8 && Math.Abs(inactiveThree.GetPixel(x,y).G-130)<=8 && Math.Abs(inactiveThree.GetPixel(x,y).B-29)<=8)inactiveThree.SetPixel(x,y,Color.FromArgb(145,88,17));
     }
 
+    static void TestTooltipTargets(string fixtures, Type rules)
+    {
+        var locate=app.GetType("Recognition").GetMethod("TooltipBodies",Any,null,new[]{pixelsType},null);
+        var select=rules.GetMethod("StoragePanel",Any);
+        string material=Path.Combine(fixtures,"..","synthesis","uncommon-material-tooltip.png");
+        if(File.Exists(material))
+        using(var crop=new Bitmap(material))
+        using(var frame=new Bitmap(crop.Width+16,crop.Height+16))
+        {
+            // This fixture is cropped to the tooltip body. Restore the outer border.
+            using(var g=Graphics.FromImage(frame))
+            {
+                g.Clear(Color.FromArgb(72,75,75));
+                g.DrawImageUnscaled(crop,8,8);
+            }
+            var body=new Rectangle(8,8,crop.Width,crop.Height);
+            var panels=new List<Rectangle>{body};
+            Check((Rectangle)select.Invoke(null,new object[]{frame,panels})==body,"single material action preserved");
+            var text=routeType.GetMethod("ReadTarget",Any).Invoke(null,
+                new object[]{frame,panels,System.Threading.CancellationToken.None});
+            Check((bool)app.GetType("Recognition").GetMethod("IsMaterial",Any).Invoke(null,new[]{text}),
+                "single material remains a material after reading the target");
+        }
+        foreach(string name in new[]{"target-left","target-right","target-helm","v140-common","v140-high","v140-rare","v140-equipped-left"})
+        {
+            string file=Path.Combine(fixtures,name+".png");
+            if(!File.Exists(file)) { Console.WriteLine("SKIP missing local "+name);continue; }
+            using(var frame=new Bitmap(file))
+            {
+                var bodies=(List<Rectangle>)locate.Invoke(null,new[]{New(pixelsType,frame)});
+                bool right=name=="target-right" || name=="v140-equipped-left";
+                var target=bodies[right ? 1 : 0];
+                Func<Rectangle> selected=()=> (Rectangle)select.Invoke(null,new object[]{frame,bodies});
+                Check(!target.IsEmpty && selected()==target,name+" picks the backpack tooltip");
+                if(!name.StartsWith("v140-"))continue;
+                var equipped=bodies[right ? 0 : 1];
+                bodies.Reverse();
+                Check(selected()==target,name+" ignores enumeration order");
+                Check(((Rectangle)select.Invoke(null,new object[]{frame,new List<Rectangle>{equipped}})).IsEmpty,
+                    name+" never treats a lone comparison as a backpack item");
+                if(!right)
+                {
+                    var text=(string)routeType.GetMethod("ReadTarget",Any).Invoke(null,
+                        new object[]{frame,bodies,System.Threading.CancellationToken.None});
+                    Check(text==(name=="v140-rare" ? "稀有级" : "普通级") && !(bool)routeType.GetMethod("CachedEquipmentAllowed",Any).Invoke(null,new object[]{text}),
+                        name+" low equipment excluded even when the worn item has higher grade");
+                }
+                var clipped=new Rectangle(equipped.X,equipped.Y,equipped.Width,equipped.Height-60);
+                Check(((Rectangle)select.Invoke(null,new object[]{frame,new List<Rectangle>{target,clipped}})).IsEmpty,
+                    name+" clipped comparison refused");
+                using(var g=Graphics.FromImage(frame))
+                    g.FillRectangle(Brushes.Black,target.Left+14,target.Bottom-60,14,16);
+                Check(selected().IsEmpty,name+" missing backpack marker refused");
+                using(var fresh=new Bitmap(file))
+                using(var g=Graphics.FromImage(frame))
+                {
+                    g.DrawImageUnscaled(fresh,0,0);
+                    g.FillRectangle(Brushes.Black,equipped.Left+65,equipped.Bottom-60,90,16);
+                }
+                Check(selected().IsEmpty,name+" obscured EQUIPPED refused");
+            }
+        }
+    }
+
     static void StubRobot(TypeDefinition type,string name,string f,params int[] args)
     {
         var m=type.Methods.Single(x=>x.Name==name);
@@ -163,6 +227,7 @@ public static class WarehouseLoopRegression
             try {RunLoop();} catch(TargetInvocationException ex) {uncertain=ex.InnerException.GetType().Name=="RetryableOperationException";}
             Check(uncertain && deposits.Count==1 && (int)session.GetType().GetField("StoredMaterials",Any).GetValue(session)==0,"changed result page does not increment the confirmed count");
             var settings=AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="TaskbarHeroItemRules").GetType("WarehouseSettings",true);
+            TestTooltipTargets(fixtures,settings.Assembly.GetType("CorrosionTooltipEvidence",true));
             var prefs=settings.GetField("Current",Any).GetValue(null);
             prefs.GetType().GetMethod("Save",Any,null,new[]{typeof(int),typeof(int)},null).Invoke(prefs,new object[]{2,1});
             Reset(true,true,2);RunLoop();Check(deposits.SequenceEqual(new[]{"0->1","1->2"}),"swapped mapping reverses both routes");

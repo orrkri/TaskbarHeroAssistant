@@ -137,10 +137,23 @@ public static class CorrosionTooltipEvidence
             return OrdinaryEquipmentLabels(crop, "");
     }
 
-    // Storage hovers may run off the bottom of the game window. Identify the
-    // target by both sides of its frame near the title and item icon. Never
-    // feed the gold comparison panel to the warehouse reader, even if its
-    // EQUIPPED footer is missing. Corrosion keeps its stricter footer checks.
+    // The backpack action footer has a mouse with its right button lit green.
+    // These pixels stay fixed even when the adjacent [Q] hint is antialiased.
+    private static bool StorageAction(Bitmap frame, Rectangle body)
+    {
+        int x = body.Left + 16, y = body.Bottom - 58;
+        return (frame.GetPixel(x, y).ToArgb() & 0xffffff) == 0x635447 &&
+               (frame.GetPixel(x + 6, y).ToArgb() & 0xffffff) == 0x21cc00 &&
+               (frame.GetPixel(x + 8, y + 2).ToArgb() & 0xffffff) == 0x1fb200 &&
+               (frame.GetPixel(x + 4, y + 4).ToArgb() & 0xffffff) == 0x181410 &&
+               (frame.GetPixel(x + 4, y + 6).ToArgb() & 0xffffff) == 0xd0bfad &&
+               (frame.GetPixel(x + 8, y + 10).ToArgb() & 0xffffff) == 0x4a4034;
+    }
+
+    // In 1.4 either panel can have a grey border. Only accept a grey pair
+    // when both roles are positively identified. A clipped legacy gold
+    // comparison still identifies the opposite item. Never change the
+    // corrosion source rules based on a storage hover.
     public static Rectangle StoragePanel(Bitmap frame, List<Rectangle> bodies)
     {
         if (frame == null || bodies == null || bodies.Count < 1 || bodies.Count > 2)
@@ -160,9 +173,20 @@ public static class CorrosionTooltipEvidence
                 gold &= c.R > 150 && c.G > 85 && c.G < 165 && c.B < 65 && c.R - c.G > 40;
             }
             if (neutral && target.IsEmpty) target = body;
+            else if (neutral && compare.IsEmpty)
+            {
+                if (labels == null) return Rectangle.Empty;
+                bool firstAction = StorageAction(frame, target);
+                if (firstAction == StorageAction(frame, body)) return Rectangle.Empty;
+                compare = firstAction ? body : target;
+                if (!firstAction) target = body;
+                if (!Matches(frame, compare.Left + (compare.Width - 86) / 2, compare.Bottom - 59, 6, 86, 14))
+                    return Rectangle.Empty;
+            }
             else if (gold && compare.IsEmpty) compare = body;
             else return Rectangle.Empty;
         }
+        if (target.IsEmpty || (compare.IsEmpty && !StorageAction(frame, target))) return Rectangle.Empty;
         if (!compare.IsEmpty)
         {
             int gap = Math.Max(target.Left, compare.Left) - Math.Min(target.Right, compare.Right);
@@ -170,6 +194,30 @@ public static class CorrosionTooltipEvidence
             if (gap < 0 || gap > 16 || overlap < 64) return Rectangle.Empty;
         }
         return target;
+    }
+
+    // Fractional vertical placement redistributes ink across adjacent rows.
+    // Compare each column of the full low-grade caption. This fallback only
+    // excludes equipment, never grants permission to store a higher grade.
+    private static bool LowGradeColumns(Bitmap crop, int row)
+    {
+        if (crop.Width < 90 || crop.Height < 51 || labels.GetLength(0) < 36 ||
+            labels.GetLength(1) < row * 16 + 15) return false;
+        int error = 0;
+        for (int x = 0; x < 36; x++)
+        {
+            int r = 0, g = 0, b = 0;
+            for (int y = 0; y < 15; y++)
+            {
+                Color expected = labels[x, row * 16 + y], actual = crop.GetPixel(54+x,36+y);
+                r += actual.R - expected.R;
+                g += actual.G - expected.G;
+                b += actual.B - expected.B;
+            }
+            if (Math.Abs(r) > 100 || Math.Abs(g) > 100 || Math.Abs(b) > 100) return false;
+            error += Math.Abs(r) + Math.Abs(g) + Math.Abs(b);
+        }
+        return error <= 2800;
     }
 
     // Native label rows 10 and 11 are the complete 传奇级 and 不朽级
@@ -186,6 +234,8 @@ public static class CorrosionTooltipEvidence
             if (Matches(crop,54+dx,36+dy,12,36,15)) return "罕见级";
             if (Matches(crop,54+dx,36+dy,13,36,15)) return "稀有级";
         }
+        if (LowGradeColumns(crop, 12)) return "罕见级";
+        if (LowGradeColumns(crop, 13)) return "稀有级";
         return null;
     }
 

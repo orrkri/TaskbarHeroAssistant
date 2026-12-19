@@ -79,6 +79,8 @@ internal sealed class Recognition
 
 	internal readonly Template EquipmentBright = new Template("equipment_bright");
 
+	private readonly Template brightHover;
+
 	internal int FullPanelSearchCount
 	{
 		get
@@ -95,6 +97,31 @@ internal sealed class Recognition
 	internal Recognition(CancellationToken cancellation)
 	{
 		this.cancellation = cancellation;
+		brightHover = BrightHoverTemplate();
+	}
+
+	// The sword tint and the hover background vary independently. Compose
+	// the missing fourth state only where the two changes do not overlap.
+	private Template BrightHoverTemplate()
+	{
+		Pixels normal = Equipment.P, bright = EquipmentBright.P, hover = EquipmentReady.P;
+		if (normal.W != bright.W || normal.H != bright.H || normal.W != hover.W || normal.H != hover.H)
+			return null;
+		var combined = new Template("equipment_ready");
+		for (int i = 0; i < normal.Data.Length; i += 4)
+		{
+			if (normal.Data[i] == bright.Data[i] && normal.Data[i+1] == bright.Data[i+1] &&
+				normal.Data[i+2] == bright.Data[i+2]) continue;
+			if (normal.Data[i] != hover.Data[i] || normal.Data[i+1] != hover.Data[i+1] ||
+				normal.Data[i+2] != hover.Data[i+2]) return null;
+			Array.Copy(bright.Data, i, combined.P.Data, i, 3);
+		}
+		return combined;
+	}
+
+	internal bool AutofillEquipment(Pixels frame, Point p)
+	{
+		return IsEquipment(frame, p) || (brightHover != null && brightHover.Matches(frame, p.X + 48, p.Y + 281));
 	}
 
 	internal void InvalidateLayout()
@@ -444,7 +471,7 @@ internal sealed class Recognition
 		{
 			return "魔方不是装备合成页面";
 		}
-		if (!Unchecked.Matches(s.Frame, value.X + 47, value.Y + 322))
+		if (!WarehouseChoice.BackpackOnly(s.Frame, value, Unchecked))
 		{
 			return "未能确认包含仓库物品已关闭";
 		}

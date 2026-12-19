@@ -16,7 +16,7 @@ internal static class CraftIdle
 			return false;
 		}
 		Point value = scene.Cube.Value;
-		if (!vision.Synthesis.Matches(scene.Frame, value.X + 72, value.Y + 59) || !vision.IsEquipment(scene.Frame, value) || !vision.Unchecked.Matches(scene.Frame, value.X + 47, value.Y + 322))
+		if (!vision.Synthesis.Matches(scene.Frame, value.X + 72, value.Y + 59) || !vision.IsEquipment(scene.Frame, value) || !WarehouseChoice.BackpackOnly(scene.Frame, value, vision.Unchecked))
 		{
 			return false;
 		}

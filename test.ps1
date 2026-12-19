@@ -33,10 +33,12 @@ if ($Visual) {
     Case WarehouseLoopRegression -Arguments @($release,(Join-Path $fixtures 'warehouse')) -Cecil
     Case TabsRegression @('src\Rules\WarehouseTabs.cs') @((Join-Path $fixtures 'warehouse'))
     Case ChestRegressionTests -Arguments @((Join-Path $fixtures 'chests')) -AppArgument
+    Case PlagueCapacityRegression -Arguments @((Join-Path $fixtures 'chests\v140-plague-full.png')) -Cecil -AppArgument
     Case BossChestRegression @('src\App\ActBossAssets.cs') -AppArgument
     Case CubeRegression -Arguments @((Join-Path $fixtures 'synthesis'),'fixed') -AppArgument
     Case CubeMenuOcrRegression -Arguments @((Join-Path $fixtures 'synthesis\equipment-menu-live.png')) -AppArgument
     Case CubePreparationRegression -Arguments @($release) -Cecil
+    Case HeroToolbarRegression -Arguments @((Join-Path $fixtures 'synthesis')) -Cecil -AppArgument
     Case PreviewLayouts -Arguments @($testRoot) -Forms -AppArgument
 }
 if ($Native) { & (Join-Path $PSScriptRoot 'scripts\test-native.ps1') -Compiler $NativeCompiler -BinaryDirectory $release }

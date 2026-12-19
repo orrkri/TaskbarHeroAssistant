@@ -117,7 +117,7 @@ internal sealed class GameRobot
 	{
 		if (InCorrosion(scene))
 		{
-			return corrosionUnchecked.Matches(scene.Frame, scene.Cube.Value.X + 96, scene.Cube.Value.Y + 320);
+			return WarehouseChoice.BackpackOnly(scene.Frame, scene.Cube.Value, corrosionUnchecked, corrosion: true);
 		}
 		return false;
 	}
@@ -167,19 +167,28 @@ internal sealed class GameRobot
 		{
 			throw new RetryableOperationException("魔方仍有待核对请求，暂不切换功能。");
 		}
-		if (CorrosionSlots(scene).Count > 0)
+		bool nineSlots = InCorrosion(scene) || vision.Synthesis.Matches(scene.Frame, c.X + 72, c.Y + 59);
+		if (nineSlots && CorrosionSlots(scene).Count > 0)
 		{
 			ReturnCubeItems();
 		}
-		Click(new Point(c.X + 162, c.Y + 69), false, () => See().Cube == c, true, null, false);
+		if (!nineSlots && !CubeModeMenu.EmptyInscription(scene))
+			throw new RetryableOperationException("未确认魔方当前页面的空槽布局，不退回或使用物品。");
+		Click(new Point(c.X + 162, c.Y + 69), false, delegate
+		{
+			Scene fresh = See();
+			return fresh.Cube == c && (nineSlots
+				? (InCorrosion(fresh) || vision.Synthesis.Matches(fresh.Frame, c.X + 72, c.Y + 59)) && CorrosionSlots(fresh).Count == 0
+				: CubeModeMenu.EmptyInscription(fresh));
+		}, true, null, false);
 		Wait(150);
-		scene = See();
 		Template label = (corrosion ? corrosionMenu : synthesisMenu);
 		int dx = (corrosion ? 47 : 92);
 		int dy = (corrosion ? 139 : 86);
-		if (!label.Matches(scene.Frame, c.X + dx, c.Y + dy))
+		if (!WaitForScene(s => s.Cube == c && label.Matches(s.Frame, c.X + dx, c.Y + dy), 1000))
 		{
-			Click(new Point(c.X + 162, c.Y + 69), false, () => See().Cube == c);
+			if (CubeModeMenu.IsOpen(See()))
+				Click(new Point(c.X + 162, c.Y + 69), false, () => See().Cube == c);
 			throw new RetryableOperationException("未识别目标魔方菜单，将重新定位。");
 		}
 		Click(new Point(c.X + 112, c.Y + (corrosion ? 149 : 96)), false, () => label.Matches(See().Frame, c.X + dx, c.Y + dy));
@@ -247,10 +256,15 @@ internal sealed class GameRobot
 		Point value = scene.Cube.Value;
 		if (!CorrosionBackpackOnly(scene))
 		{
-			Rectangle rectangle = new Rectangle(value.X + 94, value.Y + 318, 22, 22);
-			if (WarehouseChoice.IsChecked(scene.Frame, rectangle))
+			Point? target = WarehouseChoice.DisableTarget(scene.Frame, value, corrosionUnchecked, corrosion: true);
+			if (target.HasValue)
 			{
-				Click(Center(rectangle), false, () => InCorrosion(See()));
+				Click(target.Value, false, delegate
+				{
+					Scene fresh = See();
+					return fresh.Cube == value && InCorrosion(fresh) &&
+						WarehouseChoice.DisableTarget(fresh.Frame, value, corrosionUnchecked, corrosion: true) == target;
+				}, beforeMove: false);
 			}
 			if (!WaitForScene(CorrosionBackpackOnly, 1200))
 			{
@@ -837,6 +851,18 @@ internal sealed class GameRobot
 		throw new RetryableOperationException("暂未确认背包入口或展开结果，将重新定位后再试。");
 	}
 
+	private void ClickToolbar(Scene scene, bool cube)
+	{
+		Point? target = HeroToolbar.Find(scene, cube);
+		if (!target.HasValue)
+			throw new RetryableOperationException("未能在英雄底栏确认唯一的" + (cube ? "魔方" : "仓库") + "图标，未点击。");
+		Click(target.Value, false, delegate
+		{
+			Scene fresh = See();
+			return fresh.Hero == scene.Hero && HeroToolbar.Find(fresh, cube) == target;
+		}, beforeMove: false);
+	}
+
 	private void EnsureStash()
 	{
 		for (int i = 0; i < 2; i++)
@@ -848,13 +874,7 @@ internal sealed class GameRobot
 				return;
 			}
 			Say((i > 0) ? "仓库未响应，重新定位后再试一次。" : "打开仓库，等待画面确认。");
-			Point value = scene.Hero.Value;
-			Click(new Point(value.X + 43, value.Y + 403), false, delegate
-			{
-				Point? hero = See().Hero;
-				Point? hero2 = scene.Hero;
-				return hero == hero2;
-			});
+			ClickToolbar(scene, cube: false);
 			vision.InvalidateLayout();
 			if (WaitForScene((Scene s) => s.Hero.HasValue && s.Stash.HasValue, 1800))
 			{
@@ -912,13 +932,7 @@ internal sealed class GameRobot
 				return;
 			}
 			Say((i > 0) ? "魔方打开未响应，重新定位后再试一次。" : "打开魔方，等待画面确认。");
-			Point value = scene.Hero.Value;
-			Click(new Point(value.X + 214, value.Y + 403), false, delegate
-			{
-				Point? hero = See().Hero;
-				Point? hero2 = scene.Hero;
-				return hero == hero2;
-			});
+			ClickToolbar(scene, cube: true);
 			vision.InvalidateLayout();
 			if (WaitForScene((Scene s) => s.Hero.HasValue && s.Cube.HasValue, 1800))
 			{
@@ -1203,6 +1217,37 @@ internal sealed class GameRobot
 		return false;
 	}
 
+	private bool CheckAutofill(Point cube)
+	{
+		for (int attempt = 0; ; attempt++)
+		{
+			Scene fresh = See();
+			string rejected;
+			if (fresh.Cube != cube)
+				rejected = "魔方位置已变化";
+			else if (!vision.Synthesis.Matches(fresh.Frame, cube.X + 72, cube.Y + 59))
+				rejected = "未确认合成模式";
+			else if (!WarehouseChoice.BackpackOnly(fresh.Frame, cube, vision.Unchecked))
+				rejected = "未确认仅背包来源";
+			else if (!vision.AutofillEquipment(fresh.Frame, cube))
+			{
+				// Re-read a transient highlight without sending any input.
+				if (background && attempt < 2)
+				{
+					Wait(90);
+					continue;
+				}
+				rejected = "未确认装备图标";
+			}
+			else return true;
+
+			// Preserve the exact rejected frame before moving off the button.
+			using (Bitmap image = fresh.Frame.Crop(new Rectangle(0, 0, fresh.Frame.W, fresh.Frame.H)))
+				FrameCapture.SaveProof(image, Path.Combine(dir, "自动填充复核失败.png"), ImageFormat.Png);
+			throw new RetryableOperationException("自动填充前" + rejected + "，未点击。");
+		}
+	}
+
 	private void Synthesize()
 	{
 		OpenCube();
@@ -1216,29 +1261,8 @@ internal sealed class GameRobot
 			Proof("配置检查失败");
 			throw new InvalidOperationException("请把魔方切换到合成，并将自动填充类别设为装备。模式=" + vision.Synthesis.Matches(s.Frame, c.X + 72, c.Y + 59) + "，类别=" + vision.IsEquipment(s.Frame, c));
 		}
-		if (!vision.Unchecked.Matches(s.Frame, c.X + 47, c.Y + 322))
-		{
-			Park();
-			s = See();
-			c = s.Cube.Value;
-			Rectangle choice = new Rectangle(c.X + 47, c.Y + 322, vision.Unchecked.P.W, vision.Unchecked.P.H);
-			if (WarehouseChoice.IsChecked(s.Frame, choice))
-			{
-				Say("已识别仓库选项被勾选，自动关闭，合成仅使用背包物品。");
-				Click(Center(choice), false, delegate
-				{
-					Scene scene2 = See();
-					return scene2.Cube == c && WarehouseChoice.IsChecked(scene2.Frame, choice);
-				});
-			}
-			if (!WaitForScene((Scene check) => check.Cube == c && vision.Unchecked.Matches(check.Frame, c.X + 47, c.Y + 322), 1500))
-			{
-				Proof("仓库选项检查失败");
-				throw new RetryableOperationException("仓库选项尚未确认关闭，继续核对；未填入或合成任何仓库物品。");
-			}
-			s = See();
-			c = s.Cube.Value;
-		}
+		if (!WarehouseChoice.BackpackOnly(s.Frame, c, vision.Unchecked))
+			throw new RetryableOperationException("魔方材料来源发生变化，未填充。");
 		int num = 0;
 		int num2 = -1;
 		for (int num3 = 0; num3 < 9; num3++)
@@ -1267,11 +1291,7 @@ internal sealed class GameRobot
 			Wait(350);
 			s = See();
 		}
-		Click(new Point(c.X + 95, c.Y + 290), false, delegate
-		{
-			Scene scene2 = See();
-			return scene2.Cube == s.Cube && vision.Unchecked.Matches(scene2.Frame, c.X + 47, c.Y + 322);
-		});
+		Click(new Point(c.X + 95, c.Y + 290), false, () => CheckAutofill(c), beforeMove: false);
 		Wait(350);
 		s = See();
 		Grade grade;
@@ -1640,7 +1660,7 @@ internal sealed class GameRobot
 					{
 						flag3 = CorrodeWhiteItems();
 					}
-					flag2 |= StoreWanted();
+					flag2 |= StoreWanted(prioritizeSpace: true);
 					if (session.PendingCorrosion == null && allowed.Any((bool x) => x) && (flag2 || flag3 || stored + storedMaterials != num2 || flag))
 					{
 						for (int num4 = 0; num4 < 12; num4++)
@@ -1881,17 +1901,7 @@ internal sealed class GameRobot
 		Say("检测后台窗口画面；不会合成或转移物品。");
 		Scene scene = NeedHero();
 		Proof("后台采集检查");
-		Rectangle? rectangle = null;
-		for (int i = 0; i < 21; i++)
-		{
-			Rectangle rectangle2 = scene.InventorySlot(i);
-			Grade grade = Recognition.Quality(scene.Frame, rectangle2);
-			if (grade != Grade.Empty && grade != Grade.Unknown)
-			{
-				rectangle = rectangle2;
-				break;
-			}
-		}
+		Rectangle? rectangle = BackgroundHoverSlot(scene);
 		if (!rectangle.HasValue)
 		{
 			throw new InvalidOperationException("需要至少一个可见物品才能验证后台悬停。");
@@ -1957,6 +1967,18 @@ internal sealed class GameRobot
 		session.BackgroundVerified = true;
 		session.InvalidateBag();
 		return "后台虚拟鼠标、悬停和点击均通过。可勾选后台模式，系统鼠标可继续工作；游戏窗口需保持非最小化。";
+	}
+
+	// A partially scrolled first row can put its centre on the viewport border.
+	private static Rectangle? BackgroundHoverSlot(Scene scene)
+	{
+		foreach (Rectangle slot in scene.InventoryItems())
+		{
+			Grade grade = Recognition.Quality(scene.Frame, slot);
+			if (grade != Grade.Empty && grade != Grade.Unknown)
+				return slot;
+		}
+		return null;
 	}
 
 	internal string ReadOneItem()
@@ -2055,10 +2077,24 @@ internal sealed class GameRobot
 		}
 	}
 
-	private bool StoreWanted()
+	private bool StoreWanted(bool prioritizeSpace = false)
 	{
 		int mode = 1;
 		bool result = ScanInventory(ref mode);
+		// A reward interrupted the first pass. If it cannot fit, try one
+		// allowed batch before the potentially long, per-item OCR pass.
+		if (prioritizeSpace && mode == 2 && session.Capacity.Known && !session.Capacity.CanOpenChest &&
+			CanScheduleChest() && allowed.Any(enabled => enabled))
+		{
+			Say("已发现宝箱，背包仅余 " + session.Capacity.FreeSlots + " 格，先尝试合成一批腾出空位。");
+			int before = crafted;
+			Synthesize();
+			if (crafted > before)
+			{
+				int measureOnly = 2;
+				ScanInventory(ref measureOnly);
+			}
+		}
 		OpenWithMeasuredSpace();
 		if (mode == 2)
 		{

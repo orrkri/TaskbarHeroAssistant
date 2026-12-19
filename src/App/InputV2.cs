@@ -47,6 +47,9 @@ internal static class InputV2
 	internal static extern bool SetForegroundWindow(IntPtr window);
 
 	[DllImport("user32.dll")]
+	internal static extern bool ShowWindow(IntPtr window, int command);
+
+	[DllImport("user32.dll")]
 	private static extern IntPtr GetForegroundWindow();
 
 	[DllImport("user32.dll")]

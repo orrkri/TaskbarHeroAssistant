@@ -148,17 +148,15 @@ internal sealed class AssistantV2 : Form
 
 	private bool previewMode;
 
+	private bool minimizeOnShow;
+
 	private TimeSpan lastRunDuration;
 
 	protected override bool ShowWithoutActivation
 	{
 		get
 		{
-			if (!previewMode)
-			{
-				return base.ShowWithoutActivation;
-			}
-			return true;
+			return previewMode || minimizeOnShow || base.ShowWithoutActivation;
 		}
 	}
 
@@ -394,6 +392,14 @@ internal sealed class AssistantV2 : Form
 		};
 		base.Shown += delegate
 		{
+			if (minimizeOnShow)
+			{
+				// WinForms' initial Minimized state activates the window.
+				// Show invisibly without activation, then minimize the same way.
+				InputV2.ShowWindow(Handle, 7); // SW_SHOWMINNOACTIVE
+				Opacity = 1;
+				minimizeOnShow = false;
+			}
 			if (autoRun && keysOk)
 			{
 				StartWork(WorkKind.Run);
@@ -1163,6 +1169,14 @@ internal sealed class AssistantV2 : Form
 
 	private void ApplyResumeOptions(string[] args)
 	{
+		if (Array.IndexOf(args, "--start-minimized") >= 0)
+		{
+			background.Checked = true;
+			minimizeOnShow = true;
+			Opacity = 0;
+		}
+		if (Array.IndexOf(args, "--resume-legendary-synthesis") >= 0)
+			grades[(int)Grade.Legendary - 1].Checked = true;
 		if (Array.IndexOf(args, "--resume-white-synthesis") >= 0)
 		{
 			corrosion.Checked = false;

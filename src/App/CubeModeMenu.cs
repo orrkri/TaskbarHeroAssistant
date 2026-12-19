@@ -6,6 +6,16 @@ internal static class CubeModeMenu
 
 	private static readonly Template Corrosion = new Template("corrosion_menu");
 
+	internal static bool EmptyInscription(Scene scene)
+	{
+		// The 1.4 inscription diagram has three real slots. The other six
+		// cells contain connecting lines, not items. Match the whole empty
+		// diagram, including both inputs and the result, before switching.
+		if (scene == null || !scene.Cube.HasValue) return false;
+		Point c = scene.Cube.Value;
+		return scene.Frame.Hash(new Rectangle(c.X + 98, c.Y + 136, 116, 116)) == 1939396234088520208UL;
+	}
+
 	internal static bool IsOpen(Scene scene)
 	{
 		if (scene == null || !scene.Cube.HasValue)
