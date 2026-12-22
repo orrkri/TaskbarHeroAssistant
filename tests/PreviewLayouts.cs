@@ -41,17 +41,18 @@ internal static class PreviewLayouts {
   display("模拟战斗 · 未连接真实游戏",sample);
   Console.WriteLine("PASS DPS navigation, scaled rows, simulated per-hero damage without a save and disconnect");
  }
- static void RunOptions(Assembly app,string root) {
-  var t=app.GetType("AssistantV2");
-  string path=Path.Combine(root,"isolated-run.ini");
-  Func<Form> preview=()=>{
+ static Form RunForm(Type t,string path) {
    var f=(Form)Activator.CreateInstance(t,A,null,new object[]{false,false,true},null);
    if(Field(f,"defaultsPath")!=null||Choice(Field(f,"corrosion")))throw new Exception("unexpected initial defaults");
    f.ShowInTaskbar=false;f.StartPosition=FormStartPosition.Manual;f.Location=new Point(-30000,-30000);
    f.Show();Application.DoEvents();
    t.GetMethod("LoadRunDefaults",A).Invoke(f,new object[]{path});
    return f;
-  };
+ }
+ static void RunOptions(Assembly app,string root) {
+  var t=app.GetType("AssistantV2");
+  string path=Path.Combine(root,"isolated-run.ini");
+  Func<Form> preview=()=>RunForm(t,path);
   Func<Form,string> flags=f=>(string)t.GetMethod("DefaultFlags",A).Invoke(f,null);
   using(var f=preview()) {
    var save=(Button)Field(f,"saveDefaults");
@@ -97,6 +98,92 @@ internal static class PreviewLayouts {
    if(!save.Enabled||!status.Text.Contains("未保存")||!File.ReadAllText(path).EndsWith("x"))throw new Exception("save failure hidden");
   }
   Console.WriteLine("PASS run defaults through save, reopen, temporary edits, overrides, damaged file and failed write");
+ }
+ static void Navigate(Form form,string target) {
+  var nav=(Control)Field(form,target+"Navigation");
+  if(!nav.Visible || !nav.Enabled)throw new Exception("navigation unavailable: "+target);
+  nav.GetType().GetMethod("PerformClick",A).Invoke(nav,null);
+  Application.DoEvents();
+  foreach(string name in new[]{"overview","corrosion","analytics"}) {
+   var page=(Control)Field(form,name=="overview"?"dashboardPage":name+"Page");
+   if(page.Visible!=(target==name))throw new Exception("wrong page after navigating to "+target);
+  }
+ }
+ static void CorrosionOptions(Assembly app,string root) {
+  var t=app.GetType("AssistantV2");
+  string path=Path.Combine(root,"isolated-corrosion.ini");
+  Func<Form,string> flags=f=>(string)t.GetMethod("DefaultFlags",A).Invoke(f,null);
+  Func<Form,string> allowed=f=>new string(Array.ConvertAll((bool[])t.GetMethod("Allowed",A).Invoke(f,null),v=>v?'1':'0'));
+  const string saved="111000000111"+"0110000000"+"110"+"0"+"1";
+  using(var f=RunForm(t,path)) {
+   Navigate(f,"corrosion");
+   var toggle=(Control)Field(f,"corrosion");
+   var grades=(Control[])Field(f,"corrosionGrades");
+   var kinds=(Control[])Field(f,"corrosionKinds");
+   var first=(RadioButton)Field(f,"corrosionFirst");
+   var leftovers=(RadioButton)Field(f,"corrosionLeftovers");
+   var save=(Button)Field(f,"saveCorrosion");
+   if(!toggle.Visible||Choice(toggle)||!save.Visible||grades.Length!=10||kinds.Length!=3||
+      !first.Checked||leftovers.Checked||!Array.TrueForAll(kinds,Choice))
+    throw new Exception("unexpected corrosion controls or first-run defaults");
+   for(int i=0;i<grades.Length;i++)
+    if(!grades[i].Visible||Choice(grades[i])!=(i==0))throw new Exception("initial corrosion grade "+i);
+   SetChoice(toggle,true);
+   SetChoice(grades[0],false);
+   if(save.Enabled||((Button)Field(f,"saveDefaults")).Enabled)throw new Exception("empty corrosion grade selection accepted");
+   SetChoice(grades[1],true);SetChoice(grades[2],true);
+   foreach(var kind in kinds)SetChoice(kind,false);
+   if(save.Enabled||((Button)Field(f,"saveDefaults")).Enabled)throw new Exception("empty corrosion type selection accepted");
+   SetChoice(kinds[0],true);SetChoice(kinds[1],true);
+   if(!save.Enabled||flags(f)!=saved||allowed(f)!="100000000"||File.Exists(path))
+    throw new Exception("corrosion draft, priority or grade mask incorrect");
+   Navigate(f,"overview");
+   var craft=(Control[])Field(f,"grades");
+   if(!craft[0].Enabled||craft[1].Enabled||craft[2].Enabled||!Choice(craft[1])||!Choice(craft[2]))
+    throw new Exception("priority must disable conflicting grades without clearing choices");
+   Navigate(f,"analytics");
+   Navigate(f,"corrosion");
+   save.PerformClick();
+   if(save.Enabled||!File.Exists(path))throw new Exception("corrosion page did not save defaults");
+   using(var image=new Bitmap(f.Width,f.Height)) {
+    f.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+    image.Save(Path.Combine(root,"ui-corrosion.png"));
+   }
+   leftovers.PerformClick();
+   if(first.Checked||!leftovers.Checked||allowed(f)!="111000000"||!craft[1].Enabled||!save.Enabled)
+    throw new Exception("leftovers must allow original equipment synthesis");
+   first.PerformClick();SetChoice(kinds[2],true);SetChoice(kinds[0],false);SetChoice(kinds[1],false);
+   if(allowed(f)!="111000000"||!craft[2].Enabled)throw new Exception("accessory-only rule blocked equipment");
+   t.GetField("busy",A).SetValue(f,true);
+   t.GetMethod("RefreshControls",A).Invoke(f,null);
+   if(toggle.Enabled||save.Enabled||first.Enabled||leftovers.Enabled||
+      Array.Exists(grades,c=>c.Enabled)||Array.Exists(kinds,c=>c.Enabled))
+    throw new Exception("corrosion rules editable during run");
+   t.GetField("busy",A).SetValue(f,false);
+   t.GetMethod("RefreshControls",A).Invoke(f,null);
+   if(!toggle.Enabled||!save.Enabled||!grades[1].Enabled)throw new Exception("corrosion controls locked after stop");
+   f.Close();
+  }
+  string original=File.ReadAllText(path);
+  using(var f=RunForm(t,path)) {
+   Navigate(f,"corrosion");
+   if(flags(f)!=saved||allowed(f)!="100000000"||((Button)Field(f,"saveCorrosion")).Enabled)
+    throw new Exception("saved corrosion options lost or temporary changes persisted");
+   const string resumed="111100000111"+"0011000000"+"001"+"1";
+   t.GetMethod("ApplyResumeOptions",A).Invoke(f,new object[]{new[]{"--watch-resume","42-100",resumed,"1"}});
+   if(flags(f)!=resumed+"1"||allowed(f)!="111100000"||!Choice(Field(f,"corrosionLeftovers"))||
+      File.ReadAllText(path)!=original)throw new Exception("corrosion watcher ignored draft or changed defaults");
+  }
+  // Flip just one grade in the saved options. The separate verification line must reject it.
+  string damaged=original.Replace("options="+saved,"options="+saved.Substring(0,19)+"1"+saved.Substring(20));
+  if(damaged==original)throw new Exception("extended options absent from saved defaults");
+  File.WriteAllText(path,damaged);
+  using(var f=RunForm(t,path)) {
+   Navigate(f,"corrosion");
+   if(Choice(Field(f,"corrosion"))||allowed(f)!="000000000"||File.ReadAllText(path)!=damaged)
+    throw new Exception("malformed corrosion file enabled consumption or changed user data");
+  }
+  Console.WriteLine("PASS corrosion navigation, grade and type priority, leftovers, run lock, save, reopen, watcher and damaged defaults");
  }
  static bool AccessoryEnabled(Form form) {
   object settings=Field(form,"accessorySettings");
@@ -304,6 +391,7 @@ internal static class PreviewLayouts {
    }
   }
   RunOptions(app,args[1]);
+  CorrosionOptions(app,args[1]);
   MaterialOptions(app,args[1]);
   AccessoryOptions(app,args[1]);
   Console.WriteLine("Rendered overview, compact and analytics layouts; verified minimized resume and session choices");return 0;

@@ -39,8 +39,6 @@ internal sealed partial class GameRobot
 
 	private readonly bool collectChests;
 
-	private readonly bool corrodeWhite;
-
 	private readonly string backgroundLibrary;
 
 	private VirtualInput virtualInput;
@@ -218,13 +216,16 @@ internal sealed partial class GameRobot
 			if (ObserveCorrosionReceipt(pendingCorrosion, DateTime.UtcNow, flag, scene, this))
 			{
 				session.Corroded += pendingCorrosion.Count;
+				int index = (int)pendingCorrosion.Quality - 1;
+				session.CorrosionCounts[index] += pendingCorrosion.Count;
+				session.CorrosionGain[index] += pendingCorrosion.Receipt.PreviewDelta;
 				BoundedRecovery.ItemOperationConfirmed();
 				session.PendingCorrosion = null;
 				session.NeedsSort = true;
 				session.Capacity.BeginScan();
 				session.InvalidateBag();
 				session.LastProgressUtc = DateTime.UtcNow;
-				Say(CorrosionReceipt.AppendConfirmed("已确认腐蚀消耗白装 " + pendingCorrosion.Count + " 件；本次累计 " + session.Corroded + " 件。", pendingCorrosion.Receipt));
+				Say(CorrosionReceipt.AppendConfirmed("已确认腐蚀消耗" + Recognition.GradeName(pendingCorrosion.Quality) + "装备 " + pendingCorrosion.Count + " 件；本次累计 " + session.Corroded + " 件。", pendingCorrosion.Receipt));
 				return true;
 			}
 			Wait(500);
@@ -233,7 +234,7 @@ internal sealed partial class GameRobot
 		return false;
 	}
 
-	private bool CorrodeWhiteItems()
+	private bool CorrodeItems()
 	{
 		return CorrosionPass.Run(InspectCorrosionItems, () => session.PendingCorrosion != null || session.PendingCraft != null || session.CubeReturnPending, delegate
 		{
@@ -250,7 +251,8 @@ internal sealed partial class GameRobot
 
 	private void InspectCorrosionItems()
 	{
-		if (DateTime.UtcNow < session.CorrosionRetryAfterUtc || (session.PendingCorrosion != null && !ResolvePendingCorrosion()) || !corrodeWhite)
+		if (DateTime.UtcNow < session.CorrosionRetryAfterUtc || (session.PendingCorrosion != null && !ResolvePendingCorrosion()) ||
+			!corrosionRules.Enabled || (corrosionRules.Leftovers && corrosionRemainder == null))
 		{
 			return;
 		}
@@ -284,87 +286,63 @@ internal sealed partial class GameRobot
 		}
 		HomeInventory();
 		int batches = 0;
-		InventoryScan.Walk(NeedHero, () => ScrollInventory(-1), delegate(Scene page, int pageNumber)
+		InventoryScan.WalkUntil(NeedHero, () => ScrollInventory(-1), delegate(Scene page, int pageNumber)
 		{
-			if (batches < 12 && session.PendingCorrosion == null && !(DateTime.UtcNow < session.CorrosionRetryAfterUtc))
+			var loaded = new List<CorrosionItem>();
+			foreach (Rectangle bagSlot in page.InventoryItems())
 			{
-				var loaded = new List<Rectangle>();
-				foreach (Rectangle bagSlot in page.InventoryItems())
+				if (batches >= 12 || session.PendingCorrosion != null || DateTime.UtcNow < session.CorrosionRetryAfterUtc) return true;
+				if (corrosionRemainder != null && corrosionRemainder.Count == 0) break;
+				Grade visual = Recognition.Quality(page.Frame, bagSlot);
+				ulong hash = page.Frame.Hash(bagSlot);
+				if (!MayInspectCorrosion(visual, hash)) continue;
+				scene = See();
+				if (!SameCorrosionBagSlot(page, scene, bagSlot) || scene.Frame.Hash(bagSlot) != hash ||
+					!CorrosionBackpackOnly(scene) || scene.Cube != value || CorrosionSlots(scene).Count != loaded.Count)
+					throw new RetryableOperationException("腐蚀时背包位置、物品或魔方来源已变化，重新核对。");
+
+				CorrosionItem candidate = ReadCorrosionItem(bagSlot, 1);
+				if (candidate == null)
 				{
-					scene = See();
-					if (!SameCorrosionBagSlot(page, scene, bagSlot))
-					{
-						throw new RetryableOperationException("背包位置或滚动位置已变化，重新扫描；未操作旧坐标。");
-					}
-					if (!CorrosionBackpackOnly(scene))
-					{
-						throw new RetryableOperationException("腐蚀页面或仓库选项变化，重新核对。");
-					}
-					Grade visualGrade = Recognition.Quality(scene.Frame, bagSlot);
-					if (CorrosionCandidate.IsVisualCandidate((int)visualGrade))
-					{
-						ulong hash = scene.Frame.Hash(bagSlot);
-						string text;
-						session.Cache.TryGet(hash, DateTime.UtcNow, out text);
-						if (CorrosionPolicy.ShouldInspect(visualGrade, text, hash) && (session.Cache.ShouldRead(hash, DateTime.UtcNow) || text != null))
-						{
-							string text2;
-							try
-							{
-								text2 = HoverTextCore(bagSlot, false, 1);
-							}
-							catch (InvalidOperationException ex)
-							{
-								if (!ex.Message.StartsWith("未能读清") && !ex.Message.StartsWith("OCR 超时"))
-								{
-									throw;
-								}
-								Park();
-								session.Cache.RecordFailure(hash, DateTime.UtcNow);
-								continue;
-							}
-							Park();
-							session.Cache.Record(hash, text2, DateTime.UtcNow);
-							if (CorrosionPolicy.IsWhiteEquipment(text2))
-							{
-								scene = See();
-								int before = CorrosionSlots(scene).Count;
-								if (before >= 9)
-								{
-									break;
-								}
-								Click(Center(bagSlot), true, delegate
-								{
-									Scene scene2 = See();
-									return SameCorrosionBagSlot(page, scene2, bagSlot) && CorrosionBackpackOnly(scene2) && scene2.Frame.Hash(bagSlot) == hash && CorrosionSlots(scene2).Count == before;
-								});
-								if (!WaitForScene(s => SameCorrosionBagSlot(page, s, bagSlot) && CorrosionBackpackOnly(s) &&
-									CorrosionSlots(s).Count == before + 1 && s.Frame.Hash(bagSlot) != hash, 1500))
-								{
-									ReturnCubeItems();
-									session.CorrosionRetryAfterUtc = DateTime.UtcNow.AddSeconds(30.0);
-									return;
-								}
-								loaded.Add(bagSlot);
-								if (loaded.Count == 9)
-								{
-									batches++;
-									if (!SubmitCorrosionBatch(page, loaded))
-									{
-										return;
-									}
-									loaded.Clear();
-								}
-							}
-						}
-					}
+					unreadableForCorrosion.RecordFailure(hash, DateTime.UtcNow);
+					continue;
 				}
-				if (CorrosionSlots(See()).Count > 0 && session.PendingCorrosion == null)
+				if (visual >= Grade.Common && visual <= Grade.Rare && visual != candidate.Quality) continue;
+				if (corrosionRemainder != null && !CorrosionItem.Take(corrosionRemainder, candidate)) continue;
+				// A preview belongs to the complete batch. Never apportion it across grades.
+				if (loaded.Count != 0 && loaded[0].Quality != candidate.Quality)
 				{
+					if (!SubmitCorrosionBatch(page, loaded) || ++batches >= 12) return true;
+					loaded.Clear();
+				}
+				int before = loaded.Count;
+				Click(Center(bagSlot), true, delegate
+				{
+					Scene fresh = See();
+					return fresh.Cube == value && SameCorrosionBagSlot(page, fresh, bagSlot) && CorrosionBackpackOnly(fresh) &&
+						fresh.Frame.Hash(bagSlot) == hash && CorrosionSlots(fresh).Count == before;
+				}, sending: delegate { session.CubeReturnPending = true; });
+				if (!WaitForScene(s => s.Cube == value && SameCorrosionBagSlot(page, s, bagSlot) && CorrosionBackpackOnly(s) &&
+					CorrosionSlots(s).Count == before + 1 && s.Frame.Hash(bagSlot) != hash, 1500))
+				{
+					ReturnCubeItems();
+					session.CorrosionRetryAfterUtc = DateTime.UtcNow.AddSeconds(30);
+					return true;
+				}
+				loaded.Add(candidate);
+				if (loaded.Count == 9)
+				{
+					if (!SubmitCorrosionBatch(page, loaded)) return true;
 					batches++;
-					SubmitCorrosionBatch(page, loaded);
+					loaded.Clear();
 				}
 			}
+			if (loaded.Count > 0)
+			{
+				if (!SubmitCorrosionBatch(page, loaded)) return true;
+				batches++;
+			}
+			return batches >= 12 || (corrosionRemainder != null && corrosionRemainder.Count == 0);
 		}, token);
 		HomeInventory();
 	}
@@ -383,7 +361,7 @@ internal sealed partial class GameRobot
 		return false;
 	}
 
-	private bool SubmitCorrosionBatch(Scene page, List<Rectangle> loaded)
+	private bool SubmitCorrosionBatch(Scene page, List<CorrosionItem> loaded)
 	{
 		if (session.PendingCorrosion != null)
 		{
@@ -393,7 +371,7 @@ internal sealed partial class GameRobot
 		List<Rectangle> list = CorrosionSlots(scene);
 		if (list.Count == 0)
 		{
-			return true;
+			throw new RetryableOperationException("投入的腐蚀物品已经离开魔方，未提交。");
 		}
 		if (!CorrosionBackpackOnly(scene))
 		{
@@ -401,38 +379,19 @@ internal sealed partial class GameRobot
 		}
 		Point c = scene.Cube.Value;
 		ulong hash = CorrosionHash(scene);
+		if (loaded.Count == 0 || loaded.Count != list.Count || loaded.Any(v => v.Quality != loaded[0].Quality))
+			throw new RetryableOperationException("腐蚀数量或品质不符，未提交。");
+		var expected = new List<CorrosionItem>(loaded);
 		foreach (Rectangle item in list)
 		{
-			if (See().Cube != c)
-			{
-				throw new RetryableOperationException("魔方面板位置已变化，重新定位材料。");
-			}
-			string text;
-			try
-			{
-				text = HoverTextCore(item, false, 2);
-			}
-			catch (InvalidOperationException ex)
-			{
-				if (!ex.Message.StartsWith("未能读清") && !ex.Message.StartsWith("OCR 超时"))
-				{
-					throw;
-				}
-				Park();
-				ReturnCubeItems();
-				session.CorrosionRetryAfterUtc = DateTime.UtcNow.AddMinutes(1.0);
-				Say("腐蚀槽内白装文字暂未读清，已退回；稍后再试，继续其他任务。");
-				return false;
-			}
-			Park();
-			if (See().Cube != c)
-			{
-				throw new RetryableOperationException("复核期间魔方位置变化，未提交腐蚀。");
-			}
-			if (!CorrosionPolicy.IsWhiteEquipment(text))
+			Scene check = See();
+			if (check.Cube != c || !CorrosionBackpackOnly(check) || CorrosionHash(check) != hash)
+				throw new RetryableOperationException("复核期间魔方来源或内容发生变化，未提交腐蚀。");
+			if (!CorrosionItem.Take(expected, ReadCorrosionItem(item, 2)))
 			{
 				ReturnCubeItems();
-				session.CorrosionRetryAfterUtc = DateTime.UtcNow.AddSeconds(30.0);
+				session.CorrosionRetryAfterUtc = DateTime.UtcNow.AddSeconds(30);
+				Say("腐蚀槽内物品未能与背包名称、品质及类型逐件对应，已退回。");
 				return false;
 			}
 		}
@@ -461,10 +420,11 @@ internal sealed partial class GameRobot
 			{
 				throw new RetryableOperationException("腐蚀材料发生变化，重新核对。");
 			}
-			if (loaded.Count != list.Count || loaded.Any(slot => !SameCorrosionBagSlot(page, scene, slot)))
+			if (loaded.Any(item => !SameCorrosionBagSlot(page, scene, item.Slot)))
 				throw new RetryableOperationException("腐蚀投入数量或背包位置发生变化，未提交。");
 			CorrosionAttempt pending = new CorrosionAttempt(list.Count, hash)
 			{
+				Quality = loaded[0].Quality,
 				Receipt = receipt
 			};
 			pending.RememberBag(scene, BagHash(scene));
@@ -486,9 +446,10 @@ internal sealed partial class GameRobot
 				{
 					pending.MarkSubmitted(DateTime.UtcNow);
 					session.PendingCorrosion = pending;
+					session.CubeReturnPending = false;
 				});
 				session.Capacity.BeginScan();
-				Say("已提交腐蚀：" + list.Count + " 件白装，等待消耗确认。");
+				Say("已提交腐蚀：" + list.Count + " 件" + Recognition.GradeName(pending.Quality) + "装备，等待消耗确认。");
 				return ResolvePendingCorrosion();
 			}
 			Say("这一组装备与本次未核实的腐蚀记录相同，已跳过提交并退回背包。");
@@ -529,7 +490,7 @@ internal sealed partial class GameRobot
 			}
 			if (action == "feed")
 			{
-				CorrodeWhiteItems();
+				CorrodeItems();
 			}
 			Park();
 			Wait(300);
@@ -565,14 +526,12 @@ internal sealed partial class GameRobot
 		session = state;
 		background = useBackground;
 		collectChests = openChests;
-		this.corrodeWhite = corrodeWhite;
+		corrosionRules = state.Corrosion ?? CorrosionRules.FromOptions(corrodeWhite ? "000000000001" : "000000000000");
 		backgroundLibrary = inputLibrary;
 		vision = new Recognition(cancel);
 		allowed = (bool[])grades.Clone();
-		if (corrodeWhite && allowed.Length > 0)
-		{
-			allowed[0] = false;
-		}
+		for (int i = 0; i < allowed.Length; i++)
+			if (corrosionRules.BlocksCraft((Grade)(i + 1), false)) allowed[i] = false;
 		storeMaterials = materials;
 		token = cancel;
 		report = output;
@@ -1359,6 +1318,7 @@ internal sealed partial class GameRobot
 			Wait(350);
 			s = See();
 		}
+		bool startedEmpty = EmptyGrid(s, c);
 		Click(new Point(c.X + 95, c.Y + 290), false, () => CheckAutofill(c), beforeMove: false);
 		Wait(350);
 		s = See();
@@ -1369,7 +1329,9 @@ internal sealed partial class GameRobot
 		{
 			Proof("当前合成识别");
 			Say("本批未合成。原因：" + ExplainSkippedBatch(s, c, "装备", text));
+			var remainder = startedEmpty && text == "材料不足 9 件" ? ReadRemainder(s, c, false) : null;
 			ReturnCubeItems();
+			CorrodeReturned(remainder);
 			return;
 		}
 		Say("9 个材料槽已通过背景检查，核对" + Recognition.GradeName(grade) + "配方。");
@@ -1853,9 +1815,9 @@ internal sealed partial class GameRobot
 					int num2 = stored + storedMaterials;
 					int num3 = crafted;
 					bool flag3 = false;
-					if (corrodeWhite || session.PendingCorrosion != null)
+					if ((corrosionRules.Enabled && !corrosionRules.Leftovers) || session.PendingCorrosion != null)
 					{
-						flag3 = CorrodeWhiteItems();
+						flag3 = CorrodeItems();
 					}
 					if (session.AccessoryEnabled && DateTime.UtcNow >= session.NextAccessoryCheckUtc)
 						flag2 |= SynthesizeAccessories();

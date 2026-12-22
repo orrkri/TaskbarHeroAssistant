@@ -1,8 +1,7 @@
 using System;
 using System.IO;
 
-// Save the original checkboxes, including white when temporarily masked by corrosion.
-// The first 12 flags have the same order as SessionWatch, followed by background mode.
+// Save unmasked synthesis choices. Only the final flag (background) is not sent to the watcher.
 internal static class RunDefaults
 {
 	internal static string LocalPath
@@ -11,10 +10,11 @@ internal static class RunDefaults
 			"TaskbarHeroAssistant", "run-defaults.ini"); }
 	}
 
-	private static bool Valid(string flags)
+	internal static bool Valid(string flags)
 	{
-		return flags != null && flags.Length == 13 && SessionWatch.ValidOptions(flags.Substring(0, 12)) &&
-			(flags[12] == '0' || flags[12] == '1');
+		if (flags == null || (flags.Length != 13 && flags.Length != 27)) return false;
+		int last = flags.Length - 1;
+		return (flags[last] == '0' || flags[last] == '1') && SessionWatch.ValidOptions(flags.Substring(0, last));
 	}
 
 	// Empty means a first run. Null means an existing file could not be trusted.
@@ -24,10 +24,14 @@ internal static class RunDefaults
 		try
 		{
 			string[] lines = File.ReadAllLines(path);
-			if (lines.Length == 2 && lines[0] == "version=1" && lines[1].StartsWith("options=", StringComparison.Ordinal))
+			if (lines.Length >= 2 && lines[1].StartsWith("options=", StringComparison.Ordinal))
 			{
 				string flags = lines[1].Substring(8);
-				if (Valid(flags)) return flags;
+				if (!Valid(flags)) return null;
+				if (flags.Length == 13 && lines.Length == 2 && lines[0] == "version=1") return flags;
+				// A stray bit change must not authorize another grade on restart.
+				if (flags.Length == 27 && lines.Length == 3 && lines[0] == "version=2" &&
+					lines[2] == "verify=" + flags) return flags;
 			}
 		}
 		catch (FileNotFoundException) { return ""; }
@@ -44,7 +48,9 @@ internal static class RunDefaults
 		string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
 		try
 		{
-			File.WriteAllLines(temp, new[] { "version=1", "options=" + flags });
+			File.WriteAllLines(temp, flags.Length == 13
+				? new[] { "version=1", "options=" + flags }
+				: new[] { "version=2", "options=" + flags, "verify=" + flags });
 			if (File.Exists(path)) File.Replace(temp, path, null);
 			else File.Move(temp, path);
 		}

@@ -11,6 +11,7 @@ public sealed class CorrosionReceipt
 {
     private readonly Point anchor;
     private readonly int before, expected;
+    public int PreviewDelta { get { return expected - before; } }
     private DateTime submittedAt, lastSeen, idleSince;
     private int idleSamples, lastBalance = -1;
     private bool interrupted, conflictingBalance, retired;
@@ -44,7 +45,7 @@ public sealed class CorrosionReceipt
         int delta = PreviewGain(preview);
         string raw = Regex.Replace(preview ?? "", @"\s+", " ").Trim();
         if (raw.Length > 120) raw = raw.Substring(0,120);
-        string message = "腐蚀未提交，将退回白装。当前污染度 " + (balance < 0 ? "未读清" : balance.ToString()) +
+        string message = "腐蚀未提交，将退回装备。当前污染度 " + (balance < 0 ? "未读清" : balance.ToString()) +
             "；本笔预览 " + (delta < 0 ? "未读清" : "+" + delta) + "；预览原文「" +
             (raw.Length == 0 ? "空" : raw) + "」。";
         return WithPanelImage(message, "最近腐蚀预检失败.png", cube, bgra, width, height);
@@ -142,7 +143,7 @@ public sealed class CorrosionReceipt
         batches.Add(hash);
         retired = true;
         unverifiedCount++;
-        string message = "腐蚀结果未核实：" + count + " 件白装（" + evidence +
+        string message = "腐蚀结果未核实：" + count + " 件装备（" + evidence +
             "）。原腐蚀页的槽位已稳定清空，背包与污染度未能同时核实。本次共 " + unverifiedCount +
             " 批未核实。本笔未计入消耗，继续开箱并重新扫描背包。";
         return WithPanelImage(message, "最近腐蚀复核超时.png", anchor, bgra, width, height);
@@ -165,7 +166,7 @@ public sealed class CorrosionReceipt
     {
         return message + " 本批预览 +" + (receipt.expected - receipt.before) +
             "，总污染度 " + receipt.before + " → " + receipt.lastBalance +
-            "。总值可能包含关卡收益，消耗按本批核实的白装件数统计。";
+            "。总值可能包含关卡收益，仅累计本批核实的件数和预览值。";
     }
 
     public string PendingMessage(string reason)

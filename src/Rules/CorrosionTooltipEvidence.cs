@@ -72,17 +72,32 @@ public static class CorrosionTooltipEvidence
             gold &= pixel.R > 150 && pixel.G > 85 && pixel.G < 165 && pixel.B < 65 && pixel.R - pixel.G > 40;
             neutral &= pixel.R >= 48 && pixel.R <= 100 && Math.Abs(pixel.R - pixel.G) < 12 && Math.Abs(pixel.R - pixel.B) < 12;
         }
+        bool action = neutral && StorageAction(frame, body);
         for (int dy = -2; dy <= 2; dy++)
         {
-            if (neutral && source == 1 && Matches(frame, body.Right - 86, body.Bottom - 60 + dy, 5, 70, 15))
+            if (action && source == 1 && Matches(frame, body.Right - 86, body.Bottom - 60 + dy, 5, 70, 15))
                 return PanelRole.Item;
             // Cube slots have their own action and keyboard hint. The action
             // identifies the source even when another panel also uses the Z key.
-            if (neutral && source == 2 && Matches(frame, body.Left + 29, body.Bottom - 59 + dy, 8, 51, 15) &&
+            if (action && source == 2 && Matches(frame, body.Left + 29, body.Bottom - 59 + dy, 8, 51, 15) &&
                 Matches(frame, body.Right - 93, body.Bottom - 59 + dy, 9, 78, 15))
                 return PanelRole.Item;
             if (gold && Matches(frame, body.Left + (body.Width - 86) / 2, body.Bottom - 31 + dy, 6, 86, 14))
                 return PanelRole.Equipped;
+            // On 1.4 the comparison card can have a grey frame and a raised
+            // EQUIPPED footer. The opposite card still needs its source action.
+            if (neutral && !action && Matches(frame, body.Left + (body.Width - 86) / 2, body.Bottom - 59 + dy, 6, 86, 14))
+                return PanelRole.Equipped;
+        }
+        // Fractional placement can shift ink between adjacent rows. Still
+        // require the full source-specific footer and the right-click icon.
+        if (action)
+        {
+            if (source == 1 && CaptionColumns(frame, body.Right-86, body.Bottom-60, 70, 5, 150, 6500))
+                return PanelRole.Item;
+            if (source == 2 && CaptionColumns(frame, body.Left+29, body.Bottom-59, 51, 8, 150, 4500) &&
+                CaptionColumns(frame, body.Right-93, body.Bottom-59, 78, 9, 150, 7000))
+                return PanelRole.Item;
         }
         return PanelRole.Unknown;
     }
@@ -134,7 +149,7 @@ public static class CorrosionTooltipEvidence
         var targets = SelectPanelsForSource(frame, bodies, 1);
         if (targets.Count != 1) return null;
         using (var crop = frame.Clone(targets[0], frame.PixelFormat))
-            return OrdinaryEquipmentLabels(crop, "");
+            return OrdinaryEquipmentLabels(crop, "") == null ? null : "普通级";
     }
 
     // The backpack action footer has a mouse with its right button lit green.
@@ -200,15 +215,20 @@ public static class CorrosionTooltipEvidence
     // Compare the three colour totals in every column of the entire caption.
     private static bool GradeColumns(Bitmap crop, int row, int peak, int total)
     {
-        if (crop.Width < 90 || crop.Height < 51 || labels.GetLength(0) < 36 ||
+        return CaptionColumns(crop, 54, 36, 36, row, peak, total);
+    }
+
+    private static bool CaptionColumns(Bitmap crop, int left, int top, int width, int row, int peak, int total)
+    {
+        if (left < 0 || top < 0 || crop.Width < left+width || crop.Height < top+15 || labels.GetLength(0) < width ||
             labels.GetLength(1) < row * 16 + 15) return false;
         int error = 0;
-        for (int x = 0; x < 36; x++)
+        for (int x = 0; x < width; x++)
         {
             int r = 0, g = 0, b = 0;
             for (int y = 0; y < 15; y++)
             {
-                Color expected = labels[x, row * 16 + y], actual = crop.GetPixel(54+x,36+y);
+                Color expected = labels[x, row * 16 + y], actual = crop.GetPixel(left+x,top+y);
                 r += actual.R - expected.R;
                 g += actual.G - expected.G;
                 b += actual.B - expected.B;

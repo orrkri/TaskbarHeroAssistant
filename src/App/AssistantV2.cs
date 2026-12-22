@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using AntdUI;
 
-internal sealed class AssistantV2 : Form
+internal sealed partial class AssistantV2 : Form
 {
 	private enum WorkKind
 	{
@@ -313,6 +313,7 @@ internal sealed class AssistantV2 : Form
 
 	private void SwitchAnalyticsPage(bool show)
 	{
+		corrosionPage.Visible = false;
 		dashboardPage.Visible = !show;
 		analyticsPage.Visible = show;
 		(show ? analyticsPage : dashboardPage).BringToFront();
@@ -571,14 +572,11 @@ internal sealed class AssistantV2 : Form
 
 	private bool[] Allowed()
 	{
+		var rules = SelectedCorrosion();
 		bool[] array = new bool[grades.Length];
 		for (int i = 0; i < grades.Length; i++)
 		{
-			array[i] = grades[i].Checked;
-		}
-		if (corrosion.Checked)
-		{
-			array[0] = false;
+			array[i] = grades[i].Checked && !rules.BlocksCraft((Grade)(i + 1), false);
 		}
 		return array;
 	}
@@ -588,7 +586,8 @@ internal sealed class AssistantV2 : Form
 		if (corrosionStatus != null)
 			corrosionStatus.Text = "已核实消耗 " + session.Corroded + " 件" +
 				(session.UnverifiedCorrosionCount == 0 ? " · 关卡涨值不计件" : " · 另有 " + session.UnverifiedCorrosionCount + " 批未核实");
-		statistics.Text = "白装腐蚀 " + session.Corroded + " 件\u3000·\u3000文字识别 " + session.OcrReads + " 次\u3000·\u3000复用 " + session.CacheHits + " 次\u3000·\u3000自动恢复 " + session.Recoveries + " 次";
+		RefreshCorrosionStatistics();
+		statistics.Text = "装备腐蚀 " + session.Corroded + " 件\u3000·\u3000文字识别 " + session.OcrReads + " 次\u3000·\u3000复用 " + session.CacheHits + " 次\u3000·\u3000自动恢复 " + session.Recoveries + " 次";
 		UpdateDashboard();
 	}
 
@@ -630,11 +629,13 @@ internal sealed class AssistantV2 : Form
 
 	private void RefreshControls()
 	{
+		if (corrosionGrades[9] == null || grades[8] == null) return;
+		var rules = SelectedCorrosion();
 		for (int i = 0; i < grades.Length; i++)
 		{
 			if (grades[i] != null)
 			{
-				grades[i].Enabled = !busy && (i != 0 || !corrosion.Checked);
+				grades[i].Enabled = !busy && !rules.BlocksCraft((Grade)(i + 1), false);
 			}
 		}
 		materials.Enabled = !busy;
@@ -643,6 +644,7 @@ internal sealed class AssistantV2 : Form
 		chests.Enabled = !busy;
 		background.Enabled = !busy;
 		corrosion.Enabled = !busy;
+		RefreshCorrosionControls(rules);
 		checkBackground.Enabled = !busy && keysOk;
 		preview.Enabled = !busy;
 		clearSession.Enabled = !busy;
@@ -695,7 +697,13 @@ internal sealed class AssistantV2 : Form
 		bool moveMaterials = materials.Checked;
 		bool openChests = chests.Checked;
 		bool useBackground = background.Checked;
-		bool corrodeWhite = corrosion.Checked;
+		var corrosionRules = SelectedCorrosion();
+		if (kind == WorkKind.Run && !ValidCorrosionSelection())
+		{
+			ShowCorrosionPage();
+			ShowStatus("请先选择腐蚀品质和类型，或关闭自动腐蚀。");
+			return;
+		}
 		string watchOptions = kind == WorkKind.Run && useBackground && !once && !previewMode
 			? CurrentOptions() : null;
 		int attempts = recoveryAttempts;
@@ -710,6 +718,7 @@ internal sealed class AssistantV2 : Form
 		if (kind == WorkKind.Run)
 		{
 			currentSession.MaterialGrades = materialSettings.Allowed();
+			currentSession.Corrosion = corrosionRules;
 			currentSession.AccessoryEnabled = accessorySettings.Enabled;
 			currentSession.RunningSinceUtc = DateTime.UtcNow;
 			nextHeartbeatUtc = DateTime.UtcNow.AddMinutes(1.0);
@@ -727,7 +736,7 @@ internal sealed class AssistantV2 : Form
 			string text;
 			try
 			{
-				GameRobot gameRobot = new GameRobot(allowed, moveMaterials, source.Token, Display, currentSession, useBackground, openChests, null, corrodeWhite);
+				GameRobot gameRobot = new GameRobot(allowed, moveMaterials, source.Token, Display, currentSession, useBackground, openChests);
 				if (kind == WorkKind.Preview)
 				{
 					text = gameRobot.Preview();
@@ -760,7 +769,7 @@ internal sealed class AssistantV2 : Form
 								AppendRecord("本轮未能启用崩溃守护，后台挂机继续。" + error.Message);
 							}
 						}
-						new GameRobot(allowed, moveMaterials, source.Token, Display, currentSession, useBackground, openChests, null, corrodeWhite).Run(once);
+						new GameRobot(allowed, moveMaterials, source.Token, Display, currentSession, useBackground, openChests).Run(once);
 					}, delegate(Exception ex4, int failures, int delay)
 					{
 						currentSession.Recoveries++;
@@ -949,6 +958,9 @@ internal sealed class AssistantV2 : Form
 			SwitchAnalyticsPage(false);
 		};
 		StyleNavButton(analyticsNavigation, "DPS 与升级分析", 16, 336, 138, 38);
+		StyleNavButton(corrosionNavigation, "自动腐蚀", 16, 380, 138, 38);
+		panel2.Controls.Add(corrosionNavigation);
+		corrosionNavigation.Click += delegate { ShowCorrosionPage(); };
 		panel2.Controls.Add(analyticsNavigation);
 		analyticsNavigation.Click += delegate
 		{
@@ -1021,7 +1033,7 @@ internal sealed class AssistantV2 : Form
 		base.Controls.Add(panel4);
 		panel4.BringToFront();
 		UiLabel(panel4, "挂机总览", 26, 23, 350, 38, 21f, Ink, true, Canvas);
-		UiLabel(panel4, "装备合成和白装腐蚀只用背包", 176, 36, 215, 23, 9.5f, Muted, false, Canvas);
+		UiLabel(panel4, "装备合成和腐蚀只用背包", 176, 36, 215, 23, 9.5f, Muted, false, Canvas);
 		defaultsStatus = UiLabel(panel4, "", 400, 26, 180, 32, 8.5f, Muted, false, Canvas);
 		defaultsStatus.TextAlign = ContentAlignment.MiddleRight;
 		saveDefaults.Text = "保存为默认规则";
@@ -1039,7 +1051,12 @@ internal sealed class AssistantV2 : Form
 		AddSwitch(panel5, chests, "自动开箱", "空位不足时先整理，再继续开箱", 59, true);
 		AddSwitch(panel5, materials, "材料自动入库", "识别为材料后才转移", 117, true);
 		AddSwitch(panel5, background, "后台操作", "不占用系统鼠标", 175, true);
-		corrosionStatus = AddSwitch(panel5, corrosion, "白装喂魔方腐蚀", "关卡涨值不计件", 233, false);
+		corrosionSummary = UiLabel(panel5, "自动腐蚀 · 已关闭", 18, 191, 215, 23, 10f, Ink);
+		corrosionStatus = UiLabel(panel5, "", 18, 216, 300, 21, 8f, Muted);
+		editCorrosion.Text = "设置";
+		editCorrosion.SetBounds(254, 189, 64, 28);
+		editCorrosion.Click += delegate { ShowCorrosionPage(); };
+		panel5.Controls.Add(editCorrosion);
 		AntdUI.Panel panel6 = Card(panel4, 380, 200, 346, 306);
 		UiLabel(panel6, "装备合成品质", 18, 15, 300, 25, 11f, Ink, true);
 		UiLabel(panel6, "只消耗背包中勾选品质的装备", 18, 45, 308, 22, 8.5f, Muted);
@@ -1075,7 +1092,7 @@ internal sealed class AssistantV2 : Form
 			};
 			panel6.Controls.Add(grades[num]);
 		}
-		UiLabel(panel6, "开启白装腐蚀后，普通装备不参与合成", 18, 191, 310, 21, 8.5f, Muted);
+		UiLabel(panel6, "优先腐蚀的装备品质暂停合成，保留勾选", 18, 191, 310, 21, 8.5f, Muted);
 		UiLabel(panel6, "勾选传奇及以上会消耗该品质，宇宙除外", 18, 216, 310, 21, 8.5f, Muted);
 		AddMaterialControls(Card(panel4, 26, 920, 700, 98), array);
 		AddAccessoryControls(Card(panel4, 26, 1030, 700, 72));
@@ -1128,6 +1145,7 @@ internal sealed class AssistantV2 : Form
 		statistics.Font = new Font(Font.FontFamily, 8f);
 		panel8.Controls.Add(statistics);
 		UiLabel(panel4, "F9 可随时停止  ·  游戏窗口保持非最小化", 28, 908, 650, 18, 8f, Muted, false, Canvas);
+		InitializeCorrosionPage(array);
 		InitializeAnalyticsPage();
 		SwitchAnalyticsPage(false);
 		dashboardReady = true;
@@ -1427,7 +1445,7 @@ internal sealed class AssistantV2 : Form
 
 	private string CurrentOptions()
 	{
-		return SessionWatch.Options(grades.Select(g => g.Checked).ToArray(), materials.Checked, chests.Checked, corrosion.Checked);
+		return SelectedCorrosion().WithOptions(SessionWatch.Options(grades.Select(g => g.Checked).ToArray(), materials.Checked, chests.Checked, corrosion.Checked));
 	}
 
 	private void ApplyOptions(string options)
@@ -1435,7 +1453,7 @@ internal sealed class AssistantV2 : Form
 		for (int i = 0; i < grades.Length; i++) grades[i].Checked = options[i] == '1';
 		materials.Checked = options[9] == '1';
 		chests.Checked = options[10] == '1';
-		corrosion.Checked = options[11] == '1';
+		ApplyCorrosion(CorrosionRules.FromOptions(options));
 	}
 
 	private void LoadRunDefaults(string path)
@@ -1446,7 +1464,7 @@ internal sealed class AssistantV2 : Form
 		{
 			// Never guess the user's permitted grades or foreground mode on a damaged file.
 			ApplyOptions(savedOptions ?? "000000000000");
-			background.Checked = savedOptions == null || savedOptions[12] == '1';
+			background.Checked = savedOptions == null || savedOptions[savedOptions.Length - 1] == '1';
 		}
 		RefreshDefaults();
 	}
@@ -1458,20 +1476,22 @@ internal sealed class AssistantV2 : Form
 
 	private void RefreshDefaults()
 	{
-		if (defaultsStatus == null || grades[grades.Length - 1] == null) return;
+		if (defaultsStatus == null || grades[grades.Length - 1] == null || corrosionGrades[9] == null) return;
 		bool edited = savedOptions != DefaultFlags();
-		saveDefaults.Enabled = defaultsPath != null && edited;
-		defaultsStatus.Text = savedOptions == null ? "默认规则读取失败，请重新选择" :
+		bool valid = ValidCorrosionSelection();
+		saveDefaults.Enabled = saveCorrosion.Enabled = defaultsPath != null && edited && valid && !busy;
+		defaultsStatus.Text = !valid ? "请选择腐蚀品质和类型" : savedOptions == null ? "默认规则读取失败，请重新选择" :
 			!edited ? "已设为默认" : savedOptions == "" ? "保存运行设置和装备品质" : "改动仅本次生效";
+		corrosionSaveStatus.Text = defaultsStatus.Text;
 	}
 
 	private void SaveRunDefaults(object sender, EventArgs e)
 	{
-		if (defaultsPath == null) return;
+		if (defaultsPath == null || busy || !ValidCorrosionSelection()) return;
 		string flags = DefaultFlags();
 		try { RunDefaults.Save(defaultsPath, flags); }
-		catch (IOException) { defaultsStatus.Text = "写入失败，未保存"; return; }
-		catch (UnauthorizedAccessException) { defaultsStatus.Text = "无写入权限，未保存"; return; }
+		catch (IOException) { corrosionSaveStatus.Text = defaultsStatus.Text = "写入失败，未保存"; return; }
+		catch (UnauthorizedAccessException) { corrosionSaveStatus.Text = defaultsStatus.Text = "无写入权限，未保存"; return; }
 		savedOptions = flags;
 		RefreshDefaults();
 	}
@@ -1498,7 +1518,8 @@ internal sealed class AssistantV2 : Form
 			grades[(int)Grade.Legendary - 1].Checked = true;
 		if (Array.IndexOf(args, "--resume-white-synthesis") >= 0)
 		{
-			corrosion.Checked = false;
+			corrosionGrades[0].Checked = false;
+			if (!corrosionGrades.Any(g => g.Checked)) ApplyCorrosion(CorrosionRules.FromOptions("000000000000"));
 			grades[0].Checked = true;
 			RefreshControls();
 			ShowStatus("已恢复白装合成选项，普通装备参与合成，白装腐蚀已关闭。");

@@ -4,6 +4,7 @@ using System.Drawing;
 internal sealed class CorrosionAttempt
 {
 	internal readonly int Count;
+	internal Grade Quality = Grade.Common;
 
 	internal readonly ulong MaterialsHash;
 

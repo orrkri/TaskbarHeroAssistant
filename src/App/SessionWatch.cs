@@ -24,7 +24,12 @@ internal sealed class SessionWatch : IDisposable
 
     internal static bool ValidOptions(string value)
     {
-        return value != null && value.Length == 12 && value.All(c => c == '0' || c == '1');
+        // Legacy options end with the white-only switch. Extended snapshots add
+        // 10 grade flags, weapon/armor/accessory flags, and the order of operations.
+        if (value == null || (value.Length != 12 && value.Length != 26) ||
+            !value.All(c => c == '0' || c == '1')) return false;
+        return value.Length == 12 || value[11] == '0' ||
+            (value.IndexOf('1', 12, 10) >= 0 && value.IndexOf('1', 22, 3) >= 0);
     }
 
     internal static string GameKey()

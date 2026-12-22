@@ -1032,9 +1032,18 @@ internal sealed class Recognition
 			using (Bitmap crop = b.Clone(item, PixelFormat.Format32bppArgb))
 			{
 				string text = ReadLarge(crop, cancellation);
-				if (corrosionSource != 0)
+				if (corrosionSource == 1 || corrosionSource == 2)
 				{
-					text = CorrosionTooltipEvidence.Complete(text, crop, list.Count);
+					// Keep the full read for negative evidence (lock, conflict, material).
+					// A title or grade omitted by OCR must come from the same item card.
+					string title = ReadItemLine(crop, new Rectangle(8, 6, 204, 18), cancellation);
+					string header = Compact(text.Split('\n')[0]);
+					if (!EquipmentRules.IsKnownEquipment(title) ||
+						(EquipmentRules.IsKnownEquipment(header) && header != title)) continue;
+					string label = CorrosionTooltipEvidence.StorageGrade(crop);
+					if (label == null) label = ReadItemLine(crop, new Rectangle(54, 34, 90, 18), cancellation);
+					if (!AllGrades.Any(g => GradeName(g) == label)) continue;
+					text = title + "\n" + label + "\n" + text;
 				}
 				string text2 = text;
 				if (Environment.GetEnvironmentVariable("TBH_VISION_DEBUG") == "1")

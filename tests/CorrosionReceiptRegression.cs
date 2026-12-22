@@ -18,6 +18,11 @@ public static class CorrosionReceiptRegression
     static object robot,session,scene,loaded,attempt;
     static int total,ms,checks;
     static string message;
+    static string tooltip;
+    static int returned;
+    public static void Park() {}
+    public static void ReturnItems() { returned++; }
+    public static string Hover() { return tooltip; }
     static object Run(string name,params object[] args) { return robot.GetType().GetMethod(name,All).Invoke(robot,args); }
     static object Get(object o,string key) { return o.GetType().GetField(key,All).GetValue(o); }
     static void Set(object o,string key,object value) { o.GetType().GetField(key,All).SetValue(o,value); }
@@ -52,6 +57,7 @@ public static class CorrosionReceiptRegression
             var t=code.MainModule.GetType("GameRobot");
             Stub(t,"See","See");Stub(t,"Wait","Wait",true);Stub(t,"Say","Say",true);
             Stub(t,"ReadCorrosionBalance","Total");Stub(t,"Click","NoClick");
+            Stub(t,"Park","Park");Stub(t,"HoverTextCore","Hover");Stub(t,"ReturnCubeItems","ReturnItems");
             var resolver=t.Methods.Single(f=>f.Name=="ResolvePendingCorrosion");
             foreach(var ins in resolver.Body.Instructions) {
                 var m=ins.Operand as MethodReference;
@@ -90,6 +96,49 @@ public static class CorrosionReceiptRegression
         Pending().SetValue(session,attempt,null);
     }
     static bool Resolve() { return (bool)Run("ResolvePendingCorrosion"); }
+    static void Remainders(string folder)
+    {
+        var rules=app.GetType("CorrosionRules").GetMethod("FromOptions",All);
+        object options=rules.Invoke(null,new object[]{"111000000111"+"0110000000"+"1111"});
+        Set(session,"Corrosion",options);
+        Set(session,"AccessoryEnabled",true);
+        var grades=new[]{false,true,true,false,false,false,false,false,false};
+        robot=Activator.CreateInstance(app.GetType("GameRobot"),All,null,new object[]{grades,false,
+            CancellationToken.None,null,session,true,true,null,false},null);
+        Func<bool,System.Collections.IList> read=acc=>(System.Collections.IList)Run("ReadRemainder",scene,Get(scene,"Cube"),acc);
+        scene=Sample(Path.Combine(folder,"v140-acc-filled.png"));
+        tooltip="深渊腕甲\n稀有级";
+        var eligible=read(true);
+        Check(eligible.Count==8,"eight matching accessories on an incomplete recipe");
+        var take=app.GetType("CorrosionItem").GetMethod("Take",All);
+        var first=eligible[0];
+        tooltip="深渊护符\n稀有级";
+        Check(!(bool)take.Invoke(null,new[]{eligible,read(true)[0]}) && eligible.Count==8,
+              "different item of the same grade cannot use a returned slot");
+        for(int i=0;i<8;i++) Check((bool)take.Invoke(null,new[]{eligible,first}),"each returned slot authorises one match");
+        Check(!(bool)take.Invoke(null,new[]{eligible,first}),"cannot claim a ninth item");
+        tooltip="符文剑\n稀有级";
+        Check(read(true).Count==0,"non-accessory excluded on accessories page");
+        tooltip="深渊腕甲\n不朽级";
+        Check(read(true).Count==0,"unselected quality cannot become a remainder");
+        scene=Sample(Path.Combine(folder,"v140-acc-filled.png"),b=>b.SetPixel(840,473,Color.White));
+        Check(read(true)==null,"full recipe is never a source of remainders");
+        scene=loaded;
+        tooltip="符文剑\n罕见级";
+        var item=Run("ReadCorrosionItem",new Rectangle(347,456,36,36),1);
+        eligible.Add(item);
+        tooltip="符文剑\n稀有级";
+        Check(!(bool)Run("SubmitCorrosionBatch",loaded,eligible) && returned==1 && Pending().GetValue(session,null)==null,
+              "quality changed between bag and cube, return the entire batch without a submission");
+        string path=Path.Combine(folder,"v142-equipment-7.png");
+        if(!File.Exists(path))return;
+        scene=Sample(path);
+        Check(read(false)==null,"a mismatch blocks the next batch during cooldown");
+        Set(session,"CorrosionRetryAfterUtc",DateTime.MinValue);
+        Check(read(false).Count==7,"seven matching equipment items on incomplete recipe");
+        ((bool[])Get(robot,"allowed"))[2]=false;
+        Check(read(false).Count==0,"synthesis-disabled grade is not a remainder");
+    }
     static void Unverified(object result,int balance,string name)
     {
         Begin(result,balance);
@@ -109,12 +158,19 @@ public static class CorrosionReceiptRegression
         Check((bool)Run("CorrosionBackpackOnly",loaded)&&(bool)Get(loaded,"InventoryGridKnown")&&
               (bool)Get(empty,"InventoryGridKnown")&&Get(loaded,"Hero")!=null,"real corrosion source and visible grid");
         Begin(empty,145);
+        Set(attempt,"Quality",Enum.ToObject(app.GetType("Grade"),3));
         Check(Resolve()&&ms>=3000&&ms<45000&&(int)Get(session,"Corroded")==1&&message.Contains("+1")&&
               message.Contains("143 → 145")&&message.Contains("关卡"),"one item credited when a stage adds extra pollution");
         Check(Resolve()&&(int)Get(session,"Corroded")==1,"a second resolve is idempotent");
+        var counts=(int[])Get(session,"CorrosionCounts");
+        var gains=(long[])Get(session,"CorrosionGain");
+        Check(counts.Sum()==1 && counts[2]==1 && gains.Sum()==1 && gains[2]==1 && message.Contains("稀有级"),
+              "only the confirmed grade receives the preview, never the stage gain");
         Begin(empty,144);
         Check(Resolve()&&(int)Get(session,"Corroded")==1,"exact increase still works");
         Unverified(Sample(file),144,"stage increase plus returned item is not consumption");
+        Check(((int[])Get(session,"CorrosionCounts")).Sum()==0 && ((long[])Get(session,"CorrosionGain")).Sum()==0,
+              "no grade or pollution credited when gear comes back");
         var moved=Sample(file,clear);Set(moved,"InventoryOffset",10);
         Unverified(moved,145,"a moved backpack is not comparable");
         var hidden=Sample(file,clear);Set(hidden,"InventoryGridKnown",false);
@@ -126,6 +182,8 @@ public static class CorrosionReceiptRegression
         catch(TargetInvocationException ex) { if(!(ex.InnerException is InvalidOperationException))throw; }
         Check(Pending().GetValue(session,null)==attempt&&(int)Get(session,"Corroded")==0,
               "pollution alone never resolves still occupied slots");
+        session=Activator.CreateInstance(app.GetType("WorkSession"),true);
+        Remainders(Path.GetDirectoryName(file));
         Console.WriteLine(checks+" corrosion receipt checks passed");
     }
     static int Main(string[] args)

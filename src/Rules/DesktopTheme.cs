@@ -79,17 +79,18 @@ public static class DesktopTheme
                 if(child.Text=="TBH") {child.Text=">_  TaskbarHero";child.SetBounds(20,24,164,30);child.Font=new Font("Segoe UI",14,FontStyle.Bold);child.ForeColor=Ink;}
                 else if(child.Text=="挂机助手") {child.Text="你的挂机工作台";child.SetBounds(21,60,156,24);child.Font=new Font("Microsoft YaHei UI",9);child.ForeColor=Muted;}
                 else if(child.Text=="后台运行 · 自动恢复")child.Visible=false;
-                else if(child.Text=="检查与维护") {child.Text="工具";child.Top=375;child.ForeColor=Muted;}
+                else if(child.Text=="检查与维护") {child.Text="工具";child.Top=409;child.ForeColor=Muted;}
             }
         }
         Field<Control>(form,"statePill").SetBounds(18,100,158,29);
         Field<Control>(form,"start").SetBounds(14,148,166,42);Primary(Field<AntdUI.Button>(form,"start"));
         Field<Control>(form,"stop").SetBounds(14,196,166,34);
         Field<Control>(form,"overviewNavigation").SetBounds(12,266,170,38);
-        Field<Control>(form,"analyticsNavigation").SetBounds(12,310,170,38);
-        Field<Control>(form,"preview").Top=407;Field<Control>(form,"checkBackground").Top=445;
-        Field<Control>(form,"clearSession").Top=521;
-        foreach(var b in side.Controls.OfType<AntdUI.Button>())if(b.Text=="打开运行记录")b.Top=483;
+        Field<Control>(form,"corrosionNavigation").SetBounds(12,310,170,38);
+        Field<Control>(form,"analyticsNavigation").SetBounds(12,354,170,38);
+        Field<Control>(form,"preview").Top=436;Field<Control>(form,"checkBackground").Top=474;
+        Field<Control>(form,"clearSession").Top=550;
+        foreach(var b in side.Controls.OfType<AntdUI.Button>())if(b.Text=="打开运行记录")b.Top=512;
         var activity=Card(page,"当前任务");var operations=Card(page,"运行设置");var quality=Card(page,"装备合成品质");
         var synthesis=Card(page,"材料自动合成");
         var materialSave=Field<Control>(form,"saveMaterial");
@@ -106,15 +107,15 @@ public static class DesktopTheme
             else if(l.Text.StartsWith("F9 可"))l.Visible=false;
         }
         // Compact the controls without changing any selection or default.
-        for(int i=0;i<4;i++) {
-            var sw=Field<Control>(form,new[]{"chests","materials","background","corrosion"}[i]);
+        for(int i=0;i<3;i++) {
+            var sw=Field<Control>(form,new[]{"chests","materials","background"}[i]);
             int old=sw.Top, y=47+i*48;sw.Top=y;
             foreach(var l in operations.Controls.OfType<Label>())if(l.Top==old||l.Top==old+25)l.Top=y+(l.Top-old);
         }
         var grades=Field<AntdUI.Checkbox[]>(form,"grades");
         for(int i=0;i<grades.Length;i++) {grades[i].Top=69+i/3*39;grades[i].Font=new Font("Microsoft YaHei UI",9);}
         foreach(var check in Field<AntdUI.Checkbox[]>(form,"materialGrades"))check.Font=new Font("Microsoft YaHei UI",9);
-        foreach(var button in new[]{defaultsSave,materialSave,accessorySave}) {
+        foreach(var button in new[]{defaultsSave,materialSave,accessorySave,Field<Control>(form,"saveCorrosion")}) {
             Action styleSave=delegate {button.BackColor=button.Enabled?Ink:Hover;button.ForeColor=button.Enabled?Color.White:Muted;};
             button.EnabledChanged+=delegate {styleSave();};
             styleSave();
@@ -143,6 +144,7 @@ public static class DesktopTheme
             }
             operations.SetBounds(u(28),u(248),half,u(254));quality.SetBounds(u(44)+half,u(248),width-half-u(16),u(254));
             foreach(var sw in operations.Controls.OfType<AntdUI.Switch>())sw.Left=half-u(74);
+            Field<Control>(form,"editCorrosion").Left=half-u(84);
             for(int i=0;i<grades.Length;i++) {grades[i].Left=u(18)+i%3*((quality.Width-u(32))/3);grades[i].Width=(quality.Width-u(32))/3;}
             synthesis.SetBounds(u(28),u(514),width,u(98));
             materialSave.SetBounds(width-u(144),u(51),u(126),u(32));
@@ -185,9 +187,10 @@ public static class DesktopTheme
             pill.BorderWidth=0;pill.BackColor=Sidebar;state.BackColor=Color.Transparent;state.ForeColor=active?Color.FromArgb(49,111,66):recovery?Color.FromArgb(137,98,30):Muted;
         }
         var page=Field<Control>(form,"analyticsPage");bool analysis=page!=null&&page.Visible;
-        foreach(string name in new[]{"overviewNavigation","analyticsNavigation"}) {
+        bool corrosion=Field<Control>(form,"corrosionPage").Visible;
+        foreach(string name in new[]{"overviewNavigation","corrosionNavigation","analyticsNavigation"}) {
             var b=Field<AntdUI.Button>(form,name);if(b==null)continue;
-            bool selected=(name=="analyticsNavigation")==analysis;b.ColorScheme=AntdUI.TAMode.Light;
+            bool selected=name==(analysis?"analyticsNavigation":corrosion?"corrosionNavigation":"overviewNavigation");b.ColorScheme=AntdUI.TAMode.Light;
             b.DefaultBack=selected?Color.FromArgb(231,231,226):Sidebar;b.BackColor=Sidebar;b.ForeColor=Ink;
         }
         Primary(Field<AntdUI.Button>(form,"start"));

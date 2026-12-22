@@ -5,6 +5,38 @@ using System.Text.RegularExpressions;
 
 internal static class CorrosionPolicy
 {
+	// The first two lines come from the selected item's title and grade.
+	// Never accept a colour, an equipped comparison or the storage fallback.
+	internal static bool Identify(string text, out Grade grade, out int kind)
+	{
+		grade = Grade.Unknown;
+		kind = -1;
+		if (string.IsNullOrWhiteSpace(text) || text.Length > 16000) return false;
+		string[] lines = text.Replace("\r", "").Split('\n');
+		if (lines.Length < 2) return false;
+		string title = Recognition.Compact(lines[0]);
+		string compact = Recognition.Compact(text);
+		if (!EquipmentRules.IsKnownEquipment(title) || Recognition.IsMaterial(text) ||
+			Regex.IsMatch(compact, "材料|灵魂石|已装备|已穿戴|穿戴中|装备中|已锁|锁定|鎖定|上锁|EQUIP|E[A-Z0-9]{0,8}PPED|LOCKED", RegexOptions.IgnoreCase))
+			return false;
+		for (int i = 2; i < lines.Length; i++)
+		{
+			string other = Recognition.Compact(lines[i]);
+			if (other != title && (EquipmentRules.IsKnownEquipment(other) || MaterialRecognitionFix.IsKnownTitle(other))) return false;
+		}
+		Grade actual = Recognition.TooltipGrade(text);
+		if (actual == Grade.Unknown || Recognition.Compact(lines[1]) != Recognition.GradeName(actual)) return false;
+		// The catalog groups main and off hand (30–44) with armour (50–53).
+		// Split only known titles. A new suffix must be reviewed explicitly.
+		if (EquipmentRules.IsAccessory(title)) kind = 2;
+		else if (!EquipmentRules.IsWeaponOrArmor(title)) return false;
+		else if (Regex.IsMatch(title, "(头盔|甲|手套|靴子?)$")) kind = 1;
+		else if (Regex.IsMatch(title, "(剑|刀|刃|斧|弓|弩|杖|盾牌?|箭|矢|法球|宝球|宝珠|魔法书|法典|魔典|典籍)$")) kind = 0;
+		else return false;
+		grade = actual;
+		return true;
+	}
+
 	internal static bool ShouldInspect(Grade background, string knownText, ulong icon)
 	{
 		int cachedGrade;

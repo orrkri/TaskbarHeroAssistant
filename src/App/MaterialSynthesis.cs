@@ -36,6 +36,7 @@ internal sealed partial class GameRobot
 			return "未确认饰品类别和仅背包来源";
 		string reason = vision.CheckIngredients(scene, AccessoryInputs, out grade, out hash);
 		if (reason != null) return reason.Replace("材料", "饰品");
+		if (corrosionRules.BlocksCraft(grade, true)) return "该品质的饰品优先腐蚀";
 		if (grade < Grade.Common || grade >= Grade.Legendary || !vision.RecipeAgrees(scene, grade))
 			return "饰品配方未确认或已达到传奇";
 		return null;
@@ -266,7 +267,17 @@ internal sealed partial class GameRobot
 			changed = true;
 			if (collectChests && ChestLocator.Find(See().Frame, token) != null) break;
 		}
+		List<CorrosionItem> remainder = null;
+		if (accessory && corrosionRules.Enabled && corrosionRules.Leftovers)
+		{
+			Scene remaining = See();
+			Grade unused;
+			ulong hash;
+			if (AccessoryGuard(remaining, cube, out unused, out hash) == "饰品不足 9 件")
+				remainder = ReadRemainder(remaining, cube, true);
+		}
 		RestoreEquipmentMode();
+		CorrodeReturned(remainder);
 		if (changed)
 		{
 			if (accessory) session.NextAccessoryCheckUtc = DateTime.UtcNow.AddSeconds(45);

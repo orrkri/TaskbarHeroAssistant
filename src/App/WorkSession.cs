@@ -64,6 +64,9 @@ internal sealed class WorkSession
 	}
 
 	internal int Corroded;
+	internal CorrosionRules Corrosion;
+	internal readonly int[] CorrosionCounts = new int[10];
+	internal readonly long[] CorrosionGain = new long[10];
 
 	internal DateTime CorrosionRetryAfterUtc;
 

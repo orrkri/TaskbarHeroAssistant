@@ -28,6 +28,9 @@ function Case([string]$Name,[string[]]$ExtraSources=@(),[string[]]$Arguments=@()
 Case SettingsRegression @('src\Rules\WarehouseSettings.cs','src\Rules\WarehouseTabs.cs') -Forms
 Case RecoveryTests -Forms -AppArgument
 Case LiveDpsRegression @('integrations\WarmBedBridge\DamagePolicy.cs')
+Case CorrosionRulesRegression -AppArgument
+if ($Visual) { Case CorrosionIdentityRegression -AppArgument -Arguments @($fixtures) }
+else { Case CorrosionIdentityRegression -AppArgument }
 Case WatchRegression -Arguments @($release) -Cecil
 Case AssetRequirementsTests @('src\Rules\RecognitionAssets.cs')
 if ($Visual) {
