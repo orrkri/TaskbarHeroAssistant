@@ -109,9 +109,11 @@ public sealed class CorrosionReceipt
         if (balance >= 0)
         {
             lastBalance = balance;
-            if (balance > expected || balance < before) conflictingBalance = true;
+            if (balance < before) conflictingBalance = true;
         }
-        return !conflictingBalance && balance == expected;
+        // The game awards pollution during ordinary play too. A larger total
+        // is compatible with a batch, but cannot establish the item count.
+        return !conflictingBalance && balance >= expected;
     }
 
     public static bool PreviouslyUnverified(HashSet<ulong> batches, ulong hash)
@@ -141,7 +143,7 @@ public sealed class CorrosionReceipt
         retired = true;
         unverifiedCount++;
         string message = "腐蚀结果未核实：" + count + " 件白装（" + evidence +
-            "）。原腐蚀页的槽位已稳定清空，污染度无法归因。本次共 " + unverifiedCount +
+            "）。原腐蚀页的槽位已稳定清空，背包与污染度未能同时核实。本次共 " + unverifiedCount +
             " 批未核实。本笔未计入消耗，继续开箱并重新扫描背包。";
         return WithPanelImage(message, "最近腐蚀复核超时.png", anchor, bgra, width, height);
     }
@@ -161,12 +163,14 @@ public sealed class CorrosionReceipt
 
     public static string AppendConfirmed(string message, CorrosionReceipt receipt)
     {
-        return message + " 污染度 " + receipt.before + " → " + receipt.expected + "，与本笔预览一致。";
+        return message + " 本批预览 +" + (receipt.expected - receipt.before) +
+            "，总污染度 " + receipt.before + " → " + receipt.lastBalance +
+            "。总值可能包含关卡收益，消耗按本批核实的白装件数统计。";
     }
 
     public string PendingMessage(string reason)
     {
-        return reason + "。这笔已提交，请核对污染度（提交前 " + before + "，预计 " + expected +
+        return reason + "。这笔已提交，请核对魔方和背包（提交前污染度 " + before + "，本批预览 +" + (expected - before) +
             "）。本笔未计数，未再次提交；已暂停。";
     }
 }

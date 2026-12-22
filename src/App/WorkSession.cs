@@ -13,6 +13,21 @@ internal sealed class WorkSession
 
 	internal int Crafted;
 
+	internal bool[] MaterialGrades = new bool[4];
+
+	internal int MaterialCrafted;
+
+	internal DateTime NextMaterialCheckUtc;
+
+	internal bool MaterialModePending;
+
+	internal bool AccessoryEnabled;
+	internal int AccessoryCrafted;
+	internal DateTime NextAccessoryCheckUtc;
+	internal bool AccessoryModePending;
+
+	internal bool SpecialModePending { get { return MaterialModePending || AccessoryModePending; } }
+
 	internal int Stored;
 
 	internal int StoredMaterials;
@@ -23,21 +38,47 @@ internal sealed class WorkSession
 
 	internal IntPtr Window;
 
+	internal bool AwaitingReconnect;
+
 	internal bool InventoryHomed;
 
 	internal bool NeedsSort = true;
 
 	internal bool BackgroundVerified;
 
-	internal CraftAttempt PendingCraft;
+	private CraftAttempt pendingCraft;
+	private CorrosionAttempt pendingCorrosion;
+	private bool cubeReturnPending;
+	internal SessionWatch Watch;
 
-	internal CorrosionAttempt PendingCorrosion;
+	internal CraftAttempt PendingCraft
+	{
+		get { return pendingCraft; }
+		set { pendingCraft = value; UpdateWatch(); }
+	}
+
+	internal CorrosionAttempt PendingCorrosion
+	{
+		get { return pendingCorrosion; }
+		set { pendingCorrosion = value; UpdateWatch(); }
+	}
 
 	internal int Corroded;
 
 	internal DateTime CorrosionRetryAfterUtc;
 
-	internal bool CubeReturnPending;
+	internal bool CubeReturnPending
+	{
+		get { return cubeReturnPending; }
+		set { cubeReturnPending = value; UpdateWatch(); }
+	}
+
+	internal void UpdateWatch()
+	{
+		if (Watch != null)
+			Watch.Block(PendingCraft != null || PendingCorrosion != null || CubeReturnPending || SpecialModePending ||
+				UnverifiedCorrosionBatches != null);
+	}
 
 	internal DateTime StorageBlockedUntil;
 
@@ -70,6 +111,7 @@ internal sealed class WorkSession
 		if (Window != IntPtr.Zero && Window != window)
 		{
 			Cache.Clear();
+			AwaitingReconnect = false;
 			InventoryHomed = false;
 			NeedsSort = true;
 			hasBag = false;

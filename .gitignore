@@ -20,6 +20,11 @@
 .env.*
 warehouse-pages.ini
 window-placement.json
+watch-test-error.txt
+run-defaults.ini
+material-synthesis.ini
+accessory-synthesis.ini
+tbh-helper-live.tsv
 运行记录.txt
 异常详情.txt
 提示读取失败.png

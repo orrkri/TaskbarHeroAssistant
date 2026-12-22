@@ -4,6 +4,9 @@ internal sealed class CraftAttempt
 {
 	internal readonly Grade Grade;
 
+	internal enum Category { Equipment, Material, Accessory }
+	internal Category Kind;
+
 	internal readonly ulong MaterialsHash;
 
 	internal DateTime LastPickupUtc;

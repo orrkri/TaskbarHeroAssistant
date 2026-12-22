@@ -12,6 +12,10 @@ public static class MaterialRecognitionFix
         // OCR reads the category icon as punctuation, a digit, or one of these glyphs.
         return Regex.Replace(value, @"^[\p{P}\p{S}\d令蚯蒜]{0,6}", "");
     }
+    public static bool IsKnownTitle(string title)
+    {
+        return MaterialCatalog.Names.Contains(title);
+    }
     public static bool IsMaterial(string text)
     {
         if(String.IsNullOrWhiteSpace(text)||text.Length>16000)return false;
@@ -20,7 +24,7 @@ public static class MaterialRecognitionFix
         string title=TrimIcon(Compact(lines[0]));
         title=Regex.Replace(title,@"(?:普通|罕见|稀有|传奇|不朽|至宝|超凡|天界|神圣|宇宙)级$","");
         // Exact title match only, never substring/fuzzy matching against equipment names.
-        if(MaterialCatalog.Names.Contains(title))return true;
+        if(IsKnownTitle(title))return true;
         if(EquipmentRules.IsKnownEquipment(title))return false;
         string preceding="";
         for(int i=0;i<Math.Min(6,lines.Length);i++)

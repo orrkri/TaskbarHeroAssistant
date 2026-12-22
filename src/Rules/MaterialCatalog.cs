@@ -77,6 +77,7 @@ internal static class MaterialCatalog {
         "琥珀宝石",
         "瘟疫之果",
         "皮革",
+        "眼镜蛇毒牙",
         "石头",
         "石榴石",
         "硬币",

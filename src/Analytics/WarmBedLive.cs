@@ -6,6 +6,27 @@ using System.Text;
 
 internal static class WarmBedLive
 {
+    private static string WaitingForHits(FileInfo snapshot, DateTime start)
+    {
+        const string waiting = "已连接，等待本场伤害与计时。";
+        try {
+            var loader = new FileInfo(Path.Combine(snapshot.DirectoryName, "..", "LogOutput.log"));
+            if (!loader.Exists || loader.LastWriteTimeUtc < start) return waiting;
+            // The old meter can keep publishing a fresh, active header with zero hits forever.
+            using (var stream = new FileStream(loader.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new BinaryReader(stream)) {
+                string log = Encoding.UTF8.GetString(reader.ReadBytes((int)Math.Min(stream.Length, 1024 * 1024)));
+                if (log.Contains("DPS event unavailable:") || log.Contains("DPS adapter unavailable:"))
+                    return "伤害采集失败，请检查游戏插件版本或打开战报。";
+                if (log.Contains("DamageHooks: no Monster (DamageInfo,bool) method found") &&
+                    !log.Contains("DPS adapter ready:"))
+                    return "伤害插件与游戏不兼容，请更新 DPS 桥接插件并重启游戏。";
+            }
+        } catch (IOException) { }
+          catch (UnauthorizedAccessException) { }
+        return waiting;
+    }
+
     private static double Number(string value)
     {
         double result;
@@ -34,7 +55,8 @@ internal static class WarmBedLive
                 double seconds = Number(header[3]), idle = Number(header[5]);
                 if (!long.TryParse(header[4], NumberStyles.None, CultureInfo.InvariantCulture, out hits) ||
                     seconds < 0 || idle < -1) throw new InvalidDataException("无效的战斗计时。");
-                if (hits == 0 || seconds == 0 || idle < 0)
+                if (hits == 0) return new LiveHeroDamage.Reading(WaitingForHits(info,start));
+                if (seconds == 0 || idle < 0)
                     return new LiveHeroDamage.Reading("已连接，等待本场伤害与计时。");
                 if (idle > 45) return new LiveHeroDamage.Reading("45 秒未收到新伤害，等待下一场。");
                 var damage = new Dictionary<int,double>();

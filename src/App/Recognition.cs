@@ -475,6 +475,16 @@ internal sealed class Recognition
 		{
 			return "未能确认包含仓库物品已关闭";
 		}
+		return CheckIngredients(s, enabled, out grade, out hash);
+	}
+
+	// Category and source are checked separately before calling this common
+	// nine-slot check. Never use a material preference to admit equipment.
+	internal string CheckIngredients(Scene s, bool[] enabled, out Grade grade, out ulong hash)
+	{
+		Point value = s.Cube.Value;
+		grade = Grade.Unknown;
+		hash = 0;
 		Grade grade2 = Grade.Unknown;
 		int num = 0;
 		do
@@ -732,6 +742,10 @@ internal sealed class Recognition
 		return EquipmentRules.IsWeaponOrArmor(title);
 	}
 
+	// One scratch mask per worker. Never retain a frame or its detected panels.
+	[ThreadStatic]
+	private static bool[] tooltipVisited;
+
 	internal static List<Rectangle> TooltipBodies(Pixels f)
 	{
 		return TooltipBodies(f, CancellationToken.None);
@@ -739,8 +753,23 @@ internal sealed class Recognition
 
 	internal static List<Rectangle> TooltipBodies(Pixels f, CancellationToken cancellation)
 	{
+		return FindTooltipBodies(f, cancellation, false);
+	}
+
+	internal static List<Rectangle> MaterialTooltipBodies(Pixels f, CancellationToken cancellation)
+	{
+		return FindTooltipBodies(f, cancellation, true);
+	}
+
+	private static List<Rectangle> FindTooltipBodies(Pixels f, CancellationToken cancellation, bool material)
+	{
 		cancellation.ThrowIfCancellationRequested();
-		bool[] array = new bool[f.W * f.H];
+		int size = checked(f.W * f.H);
+		if (tooltipVisited == null || tooltipVisited.Length < size)
+			tooltipVisited = new bool[size];
+		else
+			Array.Clear(tooltipVisited, 0, size);
+		bool[] array = tooltipVisited;
 		List<Rectangle> list = new List<Rectangle>();
 		Queue<int> queue = new Queue<int>();
 		for (int i = 0; i < f.H; i++)
@@ -820,7 +849,9 @@ internal sealed class Recognition
 				}
 				int num15 = num3 - num2 + 1;
 				int num16 = num5 - num4 + 1;
-				if (num15 >= 175 && num15 <= 285 && num16 >= 10 && num16 <= 420 && (double)num6 > (double)(num15 * num16) * 0.25)
+				// An inscription scroll with its effects list has a 212 x 426 body.
+				int maxHeight = material && num15 == 212 ? 460 : 420;
+				if (num15 >= 175 && num15 <= 285 && num16 >= 10 && num16 <= maxHeight && (double)num6 > (double)(num15 * num16) * 0.25)
 				{
 					list.Add(new Rectangle(num2, num4, num15, num16));
 				}
@@ -911,9 +942,82 @@ internal sealed class Recognition
 	internal static string ReadSelectedTooltipCore(Bitmap b, CancellationToken cancellation, bool acceptEquipmentWithoutGrade, int corrosionSource)
 	{
 		cancellation.ThrowIfCancellationRequested();
-		List<Rectangle> list = TooltipBodies(new Pixels(b), cancellation);
+		Pixels pixels = new Pixels(b);
+		var bodies = corrosionSource == 4 ? MaterialTooltipBodies(pixels, cancellation) : TooltipBodies(pixels, cancellation);
+		return ReadLocatedTooltip(b, bodies, cancellation, acceptEquipmentWithoutGrade, corrosionSource);
+	}
+
+	// The coloured header can lose glyphs when OCR sees the entire stat table.
+	// Retry that line alone, preserving blue and green text as well as red.
+	internal static string ReadItemLine(Bitmap crop, Rectangle source, CancellationToken token)
+	{
+		if (!new Rectangle(Point.Empty, crop.Size).Contains(source)) return "";
+		using (var line = new Bitmap(source.Width * 2 + 12, source.Height * 2 + 12))
+		{
+			using (Graphics g = Graphics.FromImage(line))
+			{
+				g.Clear(Color.Black);
+				g.DrawImage(crop, new Rectangle(6, 6, source.Width * 2, source.Height * 2), source, GraphicsUnit.Pixel);
+			}
+			for (int y = 0; y < line.Height; y++)
+			for (int x = 0; x < line.Width; x++)
+			{
+				Color p = line.GetPixel(x, y);
+				int k = 255 - Math.Min(255, Math.Max(p.R, Math.Max(p.G, p.B)) * 2);
+				line.SetPixel(x, y, Color.FromArgb(k, k, k));
+			}
+			return Compact(ReadLarge(line, token));
+		}
+	}
+
+	internal static string ReadLocatedTooltip(Bitmap b, List<Rectangle> list, CancellationToken cancellation, bool acceptEquipmentWithoutGrade, int corrosionSource)
+	{
+		cancellation.ThrowIfCancellationRequested();
 		switch (corrosionSource)
 		{
+		case 5:
+			// The 1.4 cube and inventory use the same right-button action marker.
+			// Never take the title or grade from the adjacent EQUIPPED card.
+			Rectangle target = CorrosionTooltipEvidence.StoragePanel(b, list);
+			if (target.IsEmpty) throw new InvalidOperationException("未能读清魔方内的饰品提示。");
+			using (Bitmap tile = b.Clone(target, PixelFormat.Format32bppArgb))
+			{
+				string title = ReadItemLine(tile, new Rectangle(8, 6, 204, 18), cancellation);
+				if (!EquipmentRules.IsAccessory(title)) throw new InvalidOperationException("未能读清饰品名称。");
+				string label = CorrosionTooltipEvidence.StorageGrade(tile);
+				if (label == null) label = ReadItemLine(tile, new Rectangle(54, 34, 90, 18), cancellation);
+				if (!AllGrades.Any(g => GradeName(g) == label))
+				{
+					Grade grade = TooltipGrade(ReadLarge(tile, cancellation));
+					if (grade == Grade.Unknown) throw new InvalidOperationException("未能读清饰品品质。");
+					label = GradeName(grade);
+				}
+				return title + "\n" + label;
+			}
+		case 4:
+			if (list.Count != 1) throw new InvalidOperationException("未能读清单件材料提示。");
+			using (Bitmap crop = b.Clone(list[0], PixelFormat.Format32bppArgb))
+			{
+				string material = ReadLarge(crop, cancellation);
+				if (Regex.IsMatch(Compact(material), "已装备|EQUIP|需要等级|每秒攻击|固有属性", RegexOptions.IgnoreCase))
+					throw new InvalidOperationException("未能读清材料身份，提示包含装备特征。");
+				if (!IsMaterial(material))
+				{
+					string title = ReadItemLine(crop, new Rectangle(8, 6, 204, 18), cancellation);
+					if (!IsMaterial(title)) throw new InvalidOperationException("未能读清材料类别。");
+					material = title + "\n" + material;
+				}
+				string label = CorrosionTooltipEvidence.StorageGrade(crop);
+				Grade ocr = TooltipGrade(material);
+				if (label == null && ocr == Grade.Unknown)
+				{
+					string line = ReadItemLine(crop, new Rectangle(54, 34, 90, 18), cancellation);
+					if (AllGrades.Any(g => GradeName(g) == line)) label = line;
+				}
+				if (label != null && ocr != Grade.Unknown && GradeName(ocr) != label)
+					throw new InvalidOperationException("未能读清一致的材料品质。");
+				return ocr == Grade.Unknown && label != null ? material + "\n" + label : material;
+			}
 		case 3:
 			return WarehouseRouting.ReadTarget(b, list, cancellation);
 		default:

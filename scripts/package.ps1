@@ -31,6 +31,7 @@ foreach ($folder in 'src','native','tests','scripts','docs','licenses','integrat
 ZipFiles (Join-Path $dist ('TaskbarHeroAssistant-source-'+$Version+'.zip')) $root $source
 $bin=Join-Path $root 'build\app'
 $runtime=@('TaskbarHero挂机助手.exe','TaskbarHeroItemRules.dll','FrameCapture.dll','TaskbarHeroAnalytics.dll','AntdUI.dll','native\bin\TaskbarHeroInputBridge.dll','native\bin\TaskbarHeroInputFrameBridge.dll','LICENSE','README.md','CONTRIBUTING.md','CHANGELOG.md','THIRD_PARTY_NOTICES.md','assets.manifest.json','scripts\import-assets.ps1','scripts\install-analysis.ps1','dependencies.lock.json')
+$runtime += 'TaskbarHeroWatch.exe'
 foreach ($folder in 'docs','licenses') {
     foreach ($file in Get-ChildItem -LiteralPath (Join-Path $bin $folder) -Recurse -File) {$runtime+=$file.FullName.Substring($bin.Length+1)}
 }

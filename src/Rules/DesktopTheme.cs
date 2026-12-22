@@ -90,24 +90,34 @@ public static class DesktopTheme
         Field<Control>(form,"preview").Top=407;Field<Control>(form,"checkBackground").Top=445;
         Field<Control>(form,"clearSession").Top=521;
         foreach(var b in side.Controls.OfType<AntdUI.Button>())if(b.Text=="打开运行记录")b.Top=483;
-        var activity=Card(page,"当前任务");var operations=Card(page,"运行设置");var quality=Card(page,"允许合成的品质");
+        var activity=Card(page,"当前任务");var operations=Card(page,"运行设置");var quality=Card(page,"装备合成品质");
+        var synthesis=Card(page,"材料自动合成");
+        var materialSave=Field<Control>(form,"saveMaterial");
+        var defaultsSave=Field<Control>(form,"saveDefaults");
+        var defaultsStatus=Field<Control>(form,"defaultsStatus");
+        var materialStatus=Field<Control>(form,"materialStatus");
+        var accessories=Card(page,"饰品自动合成");
+        var accessorySave=Field<Control>(form,"saveAccessory");
+        var accessoryStatus=Field<Control>(form,"accessoryStatus");
         var warehouse=Card(page,"入库规则");var window=Card(page,"游戏窗口");
         foreach(var l in page.Controls.OfType<Label>()) {
             l.BackColor=Color.White;
             if(l.Text=="挂机总览") {l.Font=new Font("Microsoft YaHei UI",20,FontStyle.Regular);l.ForeColor=Ink;l.Top=23;}
-            else if(l.Text.StartsWith("仅背包")) {l.Text="自动开箱、整理与合成，让游戏继续进行。";l.Top=65;}
             else if(l.Text.StartsWith("F9 可"))l.Visible=false;
         }
         // Compact the controls without changing any selection or default.
         for(int i=0;i<4;i++) {
             var sw=Field<Control>(form,new[]{"chests","materials","background","corrosion"}[i]);
-            int old=sw.Top, y=56+i*51;sw.Top=y;
+            int old=sw.Top, y=47+i*48;sw.Top=y;
             foreach(var l in operations.Controls.OfType<Label>())if(l.Top==old||l.Top==old+25)l.Top=y+(l.Top-old);
         }
         var grades=Field<AntdUI.Checkbox[]>(form,"grades");
-        for(int i=0;i<grades.Length;i++) {grades[i].Top=79+i/3*42;grades[i].Font=new Font("Microsoft YaHei UI",9);}
-        foreach(var l in quality.Controls.OfType<Label>()) {
-            if(l.Top==221)l.Top=211;else if(l.Top==245)l.Top=234;else if(l.Top==269)l.Top=257;
+        for(int i=0;i<grades.Length;i++) {grades[i].Top=69+i/3*39;grades[i].Font=new Font("Microsoft YaHei UI",9);}
+        foreach(var check in Field<AntdUI.Checkbox[]>(form,"materialGrades"))check.Font=new Font("Microsoft YaHei UI",9);
+        foreach(var button in new[]{defaultsSave,materialSave,accessorySave}) {
+            Action styleSave=delegate {button.BackColor=button.Enabled?Ink:Hover;button.ForeColor=button.Enabled?Color.White:Muted;};
+            button.EnabledChanged+=delegate {styleSave();};
+            styleSave();
         }
         Field<Control>(form,"backgroundStatus").ForeColor=Muted;
         var saveButton=warehouse.Controls.Find("SaveWarehousePages",true).FirstOrDefault();
@@ -116,20 +126,31 @@ public static class DesktopTheme
         Action layout=delegate {
             if(form.IsDisposed)return;
             page.SuspendLayout();int width=Math.Max(u(744),page.ClientSize.Width-u(56));int half=(width-u(16))/2;
-            activity.SetBounds(u(28),u(106),width,u(86));
+            defaultsSave.SetBounds(width-u(102),u(26),u(130),u(32));
+            defaultsStatus.SetBounds(u(397),u(26),width-u(513),u(32));
+            activity.SetBounds(u(28),u(78),width,u(76));
             Field<Control>(form,"status").SetBounds(u(18),u(40),width-u(36),u(27));
             Field<Control>(form,"backgroundStatus").SetBounds(u(145),u(14),width-u(165),u(22));
             Field<Control>(form,"statistics").Visible=false;
-            string[] metricFields={"uptimeValue","chestValue","craftValue","storedValue"};
-            for(int i=0;i<4;i++) {
-                var value=Field<Label>(form,metricFields[i]);int w=(width-u(36))/4;
-                value.Parent.SetBounds(u(28)+i*(w+u(12)),u(208),w,u(76));value.ForeColor=Ink;
-                value.Font=new Font("Segoe UI",20,FontStyle.Regular);value.SetBounds(u(17),u(30),w-u(28),u(38));
+            string[] metricFields={"uptimeValue","chestValue","craftValue","materialCraftValue","storedValue"};
+            int durationWidth=Math.Max(u(173),(width-u(48))/5), next=u(28);
+            for(int i=0;i<metricFields.Length;i++) {
+                var value=Field<Label>(form,metricFields[i]);int w=i==0?durationWidth:(width-durationWidth-u(48))/4;
+                value.Parent.SetBounds(next,u(166),w,u(70));value.ForeColor=Ink;
+                next+=w+u(12);
+                foreach(var caption in value.Parent.Controls.OfType<Label>())caption.Width=w-u(28);
+                value.Font=new Font("Segoe UI",20,FontStyle.Regular);value.SetBounds(u(17),u(28),w-u(28),u(38));
             }
-            operations.SetBounds(u(28),u(300),half,u(288));quality.SetBounds(u(44)+half,u(300),width-half-u(16),u(288));
+            operations.SetBounds(u(28),u(248),half,u(254));quality.SetBounds(u(44)+half,u(248),width-half-u(16),u(254));
             foreach(var sw in operations.Controls.OfType<AntdUI.Switch>())sw.Left=half-u(74);
             for(int i=0;i<grades.Length;i++) {grades[i].Left=u(18)+i%3*((quality.Width-u(32))/3);grades[i].Width=(quality.Width-u(32))/3;}
-            warehouse.SetBounds(u(28),u(604),width,u(124));window.SetBounds(u(28),u(744),width,u(112));
+            synthesis.SetBounds(u(28),u(514),width,u(98));
+            materialSave.SetBounds(width-u(144),u(51),u(126),u(32));
+            materialStatus.SetBounds(u(360),u(51),width-u(520),u(32));
+            accessories.SetBounds(u(28),u(624),width,u(72));
+            accessorySave.SetBounds(width-u(144),u(20),u(126),u(32));
+            accessoryStatus.SetBounds(u(424),u(20),width-u(584),u(32));
+            warehouse.SetBounds(u(28),u(708),width,u(124));window.SetBounds(u(28),u(844),width,u(104));
             foreach(var label in warehouse.Controls.OfType<Label>()) {
                 if(label.Text=="装备")label.SetBounds(u(18),u(45),u(43),u(30));
                 else if(label.Text=="材料")label.SetBounds(u(209),u(45),u(43),u(30));
@@ -141,10 +162,15 @@ public static class DesktopTheme
             var location=Field<Control>(form,"windowLocation");location.ForeColor=Ink;
             Field<Control>(form,"moveOutside").SetBounds(width-u(334),u(42),u(146),u(38));
             Field<Control>(form,"restoreWindow").SetBounds(width-u(174),u(42),u(154),u(38));
-            page.AutoScrollMinSize=new Size(0,u(876));page.ResumeLayout();
+            page.AutoScrollMinSize=new Size(0,u(960));page.ResumeLayout();
         };
         layout();
         ScaleGeometry(form,displayScale);layoutScale=displayScale;
+        // DataGridView scales its outer bounds but not its header or row template.
+        if(analytics!=null) foreach(var grid in analytics.Controls.Cast<Control>().SelectMany(c=>c.Controls.OfType<DataGridView>())) {
+            grid.ColumnHeadersHeight=u(grid.ColumnHeadersHeight);
+            grid.RowTemplate.Height=u(grid.RowTemplate.Height);
+        }
         Rectangle work=Screen.FromControl(form).WorkingArea;
         form.MinimumSize=new Size(Math.Min(u(1024),work.Width-20),Math.Min(u(740),work.Height-60));
         form.ClientSize=new Size(Math.Min(u(1080),work.Width-40),Math.Min(u(900),work.Height-90));

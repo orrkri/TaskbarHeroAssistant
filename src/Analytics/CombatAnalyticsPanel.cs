@@ -21,6 +21,7 @@ internal sealed class CombatAnalyticsPanel : Panel
     private HeroDpsReport report;
     private readonly LiveHeroDamage live = new LiveHeroDamage();
     private readonly Timer liveTimer = new Timer {Interval=2000};
+    private readonly bool monitorGame;
     private LiveHeroDamage.Reading liveReading = new LiveHeroDamage.Reading("等待本次游戏的战斗事件。");
     private bool polling;
     private const int LiveSource = 2;
@@ -35,10 +36,11 @@ internal sealed class CombatAnalyticsPanel : Panel
         return key%100==1 && index>=0 && index<ClassNames.Length ? ClassNames[index] : "英雄 "+key;
     }
 
-    private CombatAnalyticsPanel()
+    private CombatAnalyticsPanel(bool monitorGame)
     {
+        this.monitorGame=monitorGame;
         Name = "CombatAnalytics";
-        Bounds = new Rectangle(26,225,700,CardHeight);
+        Bounds = new Rectangle(26,68,700,CardHeight);
         BackColor = Color.White;
         LabelAt(this,"英雄实战 DPS",18,8,175,27,12,true);
         open=ButtonAt(this,"导入单场战报或战斗日志","打开战报",213,7,92);
@@ -52,17 +54,17 @@ internal sealed class CombatAnalyticsPanel : Panel
         source.Items.AddRange(new object[]{"导入的单场战报","手动记录 · 本次运行","实时 · 当前战斗"});
         Controls.Add(source);
         LabelAt(this,"每位英雄的普攻与技能总伤害 ÷ 战斗时长",202,46,472,27,9,false);
-        individual=CreateGrid(this,"IndividualDps",18,83,664,167);
+        individual=CreateGrid(this,"IndividualDps",18,105,664,167);
         AddColumn(individual,"Hero","英雄",23);
         AddColumn(individual,"HeroDps","个人 DPS",21).ToolTipText="只统计能归属到该英雄的普攻与技能伤害。";
         AddColumn(individual,"Window","统计时长",19).ToolTipText="战报按整场时长计算；手动累计只计该英雄有读数的场次。";
         AddColumn(individual,"Source","来源",37);
-        LabelAt(this,"队伍清怪 DPS · 估算",18,256,168,26,9,false);
-        dps=LabelAt(this,"—",182,256,107,26,10,true);
+        LabelAt(this,"队伍清怪 DPS · 估算",18,278,160,26,9,false);
+        dps=LabelAt(this,"—",182,278,107,26,10,true);
         dps.Name="EstimatedWaveDps";
-        interval=LabelAt(this,"",299,256,380,26,9,false);
-        status=LabelAt(this,"",18,284,664,24,9,false);
-        latest=LabelAt(this,"可打开 DPS Meter 结算战报、Combat Tracker 单场 CSV 或战斗日志。",18,307,664,26,9,false);
+        interval=LabelAt(this,"",299,278,380,26,9,false);
+        status=LabelAt(this,"",18,306,664,24,9,false);
+        latest=LabelAt(this,"正在连接本次战斗。",18,77,664,25,9,false);
         latest.Name="LastManualMeasurement";
         ButtonAt(this,"打开手动测量","手动测量",496,7,86).Click += delegate {
             if (manual == null || manual.IsDisposed) manual = new ManualMeasurements(delegate(string result) {latest.Text=result;});
@@ -75,14 +77,21 @@ internal sealed class CombatAnalyticsPanel : Panel
             if(source.SelectedIndex==LiveSource) {
                 liveReading=new LiveHeroDamage.Reading("正在连接本次战斗。");
                 latest.Text=liveReading.Status;
-                PollLive();
+                if(monitorGame) PollLive();
             } else latest.Text=source.SelectedIndex==1 ? "录入同一场战斗中各英雄的实际伤害。" :
                 (lastFile==null ? "选择单场 CSV 或战斗日志。" : Path.GetFileName(lastFile));
             RefreshIndividual();
         };
         source.SelectedIndex=LiveSource;
         liveTimer.Tick+=delegate {PollLive();};
-        liveTimer.Start();
+    }
+
+    internal void SetPageVisible(bool show)
+    {
+        if(!monitorGame) return;
+        liveTimer.Enabled=show;
+        if(show) PollLive();
+        else if(source.SelectedIndex==LiveSource) ShowReading(new LiveHeroDamage.Reading("正在连接本次战斗。"));
     }
 
     private async void PollLive()
@@ -97,11 +106,15 @@ internal sealed class CombatAnalyticsPanel : Panel
                     e is ArgumentException || e is OverflowException || e is FormatException)) throw;
                 next=new LiveHeroDamage.Reading("当前日志暂时无法核对，等待下一次更新。");
             }
-            if(IsDisposed || Disposing || source.SelectedIndex!=LiveSource) return;
-            liveReading=next;
-            latest.Text=next.Status;
-            RefreshIndividual();
+            if(!IsDisposed && !Disposing && Visible && source.SelectedIndex==LiveSource) ShowReading(next);
         } finally {polling=false;}
+    }
+
+    private void ShowReading(LiveHeroDamage.Reading next)
+    {
+        liveReading=next;
+        latest.Text=next.Status;
+        RefreshIndividual();
     }
 
     private void RefreshIndividual()
@@ -112,6 +125,8 @@ internal sealed class CombatAnalyticsPanel : Panel
         var reportRows=selected==null ? new Dictionary<int,double>() : selected.Rows.ToDictionary(r=>r.HeroKey,r=>r.Damage);
         var keys=roster.Length==0 ? ClassKeys() : roster.Select(h=>h.HeroKey);
         if(!manualView) keys=keys.Concat(reportRows.Keys);
+        if(source.SelectedIndex==LiveSource)
+            keys=keys.OrderByDescending(k=>reportRows.ContainsKey(k)).ThenByDescending(k=>known.ContainsKey(k) && known[k].Active);
         individual.Rows.Clear();
         foreach(int key in keys.Distinct()) {
             AnalyticsHeroView hero;
@@ -213,28 +228,27 @@ internal sealed class CombatAnalyticsPanel : Panel
         base.Dispose(disposing);
     }
 
-    internal static void Bind(Panel page,AnalyticsView view,Label gold,Label equipmentEmpty,DataGridView heroes,Label stageHint)
+    // Reserve the live panel before the form scales. It does not depend on save analysis.
+    internal static CombatAnalyticsPanel Install(Panel page,DataGridView heroes,bool monitorGame)
     {
-        var card = page.Controls["CombatAnalytics"] as CombatAnalyticsPanel;
-        if (card == null)
-        {
-            const int extra = CardHeight + 16;
-            page.SuspendLayout();
-            try {
-                foreach (Control child in page.Controls)
-                    if (child.Top >= 225) child.Top += extra;
-                page.AutoScrollMinSize = new Size(page.AutoScrollMinSize.Width,page.AutoScrollMinSize.Height + extra);
-                var currentXp = new DataGridViewTextBoxColumn {Name="CurrentExperience",HeaderText="当前经验",
-                    SortMode=DataGridViewColumnSortMode.NotSortable};
-                currentXp.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleRight;
-                heroes.Columns.Add(currentXp);
-                currentXp.DisplayIndex=2;
-                float[] weights={13,9,11,18,18,13,18};
-                for(int i=0;i<weights.Length;i++) heroes.Columns[i].FillWeight=weights[i];
-                card = new CombatAnalyticsPanel();
-                page.Controls.Add(card);
-            } finally {page.ResumeLayout();}
-        }
+        const int extra = CardHeight + 16;
+        foreach (Control child in page.Controls)
+            if (child.Top >= 68) child.Top += extra;
+        page.AutoScrollMinSize = new Size(page.AutoScrollMinSize.Width,page.AutoScrollMinSize.Height + extra);
+        var currentXp = new DataGridViewTextBoxColumn {Name="CurrentExperience",HeaderText="当前经验",
+            SortMode=DataGridViewColumnSortMode.NotSortable};
+        currentXp.DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleRight;
+        heroes.Columns.Add(currentXp);
+        currentXp.DisplayIndex=2;
+        float[] weights={13,9,11,18,18,13,18};
+        for(int i=0;i<weights.Length;i++) heroes.Columns[i].FillWeight=weights[i];
+        var card=new CombatAnalyticsPanel(monitorGame);
+        page.Controls.Add(card);
+        return card;
+    }
+
+    internal void Bind(AnalyticsView view,Label gold,Label equipmentEmpty,DataGridView heroes,Label stageHint)
+    {
         for(int i=0;i<view.Heroes.Count;i++) {
             var hero=view.Heroes[i];
             heroes.Rows[i].Cells["CurrentExperience"].Value=hero.Unlocked ? hero.Experience.ToString("N0",CultureInfo.CurrentCulture) : "—";
@@ -243,13 +257,13 @@ internal sealed class CombatAnalyticsPanel : Panel
         equipmentEmpty.Text = view.SummaryReport ? "简报未提供穿戴明细。" :
             view.UpdatedUtc.HasValue ? "当前存档中没有已识别的穿戴装备。" : "读取存档后显示装备。";
         stageHint.Text = LevelingHint(view);
-        card.roster=view.Heroes.ToArray();
-        card.RefreshIndividual();
+        roster=view.Heroes.ToArray();
+        RefreshIndividual();
         var wave = view.WaveDps;
-        card.dps.Text = wave.EstimatedDps.HasValue ? wave.EstimatedDps.Value.ToString("N1",CultureInfo.CurrentCulture) : "—";
-        card.interval.Text = wave.Waves > 0 ? string.Format("{0:N0} 波  ·  {1:N1} 秒{2}",wave.Waves,wave.Seconds,
+        dps.Text = wave.EstimatedDps.HasValue ? wave.EstimatedDps.Value.ToString("N1",CultureInfo.CurrentCulture) : "—";
+        interval.Text = wave.Waves > 0 ? string.Format("{0:N0} 波  ·  {1:N1} 秒{2}",wave.Waves,wave.Seconds,
             wave.MeanSecondsPerWave.HasValue ? "  ·  平均 " + wave.MeanSecondsPerWave.Value.ToString("N1") + " 秒/波" : "") : "";
-        card.status.Text = wave.EstimatedDps.HasValue ? wave.State + "  ·  按普通波预计生命计，含清怪间歇。" : wave.State;
+        status.Text = wave.EstimatedDps.HasValue ? wave.State + "  ·  按普通波预计生命计，含清怪间歇。" : wave.State;
     }
 
     internal static string LevelingHint(AnalyticsView view)

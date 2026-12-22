@@ -43,13 +43,22 @@ internal static class InventoryScan
 
 	internal static int Walk(Func<Scene> read, Func<Scene> next, Action<Scene, int> visit, CancellationToken token)
 	{
+		return WalkUntil(read, next, delegate(Scene page, int index)
+		{
+			visit(page, index);
+			return false;
+		}, token);
+	}
+
+	internal static int WalkUntil(Func<Scene> read, Func<Scene> next, Func<Scene, int, bool> complete, CancellationToken token)
+	{
 		token.ThrowIfCancellationRequested();
 		Scene scene = read();
 		for (int i = 1; i <= 120; i++)
 		{
 			token.ThrowIfCancellationRequested();
 			RequireGrid(scene);
-			visit(scene, i);
+			if (complete(scene, i)) return i;
 			scene = read();
 			RequireGrid(scene);
 			if (scene.InventoryExpansion.HasValue)

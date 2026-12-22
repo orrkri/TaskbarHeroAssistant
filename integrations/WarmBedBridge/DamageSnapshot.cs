@@ -9,12 +9,14 @@ using UnityEngine;
 
 namespace TbhHelper
 {
-    [BepInPlugin("tbh.helper.damagesnapshot", "TBH Helper Damage Snapshot", "1.0.0")]
+    [BepInPlugin("tbh.helper.damagesnapshot", "TBH Helper Damage Snapshot", "1.1.0")]
     [BepInDependency("tbh.dpsmeter", "0.9.24")]
     public sealed class DamageSnapshotPlugin : BasePlugin
     {
         public override void Load()
         {
+            try { MonsterDamage142.Install(Log); }
+            catch (Exception ex) { Log.LogWarning("DPS adapter unavailable: " + ex.GetType().Name); }
             AddComponent<DamageSnapshotBehaviour>();
         }
     }

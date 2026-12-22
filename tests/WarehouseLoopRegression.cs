@@ -9,7 +9,8 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 
 // Run only from the sandbox created by RunWarehouseTests.ps1. The copied app has no
-// game input, window capture, OCR, sleep or log writer. Its real deposit loop and
+// game input, window capture, sleep or log writer. OCR only sees local fixtures.
+// Its real deposit loop and
 // its two pre-click guards run against synthetic scenes and the saved tab strip.
 public static class WarehouseLoopRegression
 {
@@ -18,7 +19,10 @@ public static class WarehouseLoopRegression
     static Type robotType, sceneType, pixelsType, routeType;
     static object robot, session;
     static Bitmap page1, page2, page3, inactiveThree;
-    static bool threeAvailable;
+    static Bitmap hoverFrame;
+    static Point hoverBorder;
+    static int obstructFrames, captures, scans;
+    static bool threeAvailable, differentFirstRead;
     static readonly Point stash = new Point(0,0), hero = new Point(340,0);
     static int page, fullPage, leftClicks, blocked, checks;
     static bool hideSecond, ignoreSwitch, changeItem, switchBeforeTransfer, switchAfterTransfer;
@@ -50,7 +54,23 @@ public static class WarehouseLoopRegression
             return scene;
         }
     }
-    public static string Hover(Rectangle slot) { return texts[Array.FindIndex(new[]{Bag(0),Bag(1)}, r=>r==slot)]; }
+    public static string Hover(Rectangle slot)
+    {
+        if (hoverFrame != null)
+            return (string)robotType.GetMethod("HoverTextCore",Any).Invoke(robot,new object[]{slot,true,3});
+        return texts[Array.FindIndex(new[]{Bag(0),Bag(1)}, r=>r==slot)];
+    }
+    public static string SyntheticHover(object worker, Rectangle slot, bool accept, int source)
+    {
+        return differentFirstRead ? texts[0] : Hover(slot);
+    }
+    public static void Scan() { scans++; }
+    public static Bitmap Capture()
+    {
+        var frame=hoverFrame.Clone(new Rectangle(Point.Empty,hoverFrame.Size),System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        if(++captures<=obstructFrames) frame.SetPixel(hoverBorder.X,hoverBorder.Y,Color.White);
+        return frame;
+    }
     public static void Log(string s) { logs.Add(s); }
     public static void Click(Point point,bool right,Func<bool> guard)
     {
@@ -96,10 +116,93 @@ public static class WarehouseLoopRegression
         for(int y=0;y<35;y++)for(int x=0;x<36;x++)if(Math.Abs(inactiveThree.GetPixel(x,y).R-198)<=8 && Math.Abs(inactiveThree.GetPixel(x,y).G-130)<=8 && Math.Abs(inactiveThree.GetPixel(x,y).B-29)<=8)inactiveThree.SetPixel(x,y,Color.FromArgb(145,88,17));
     }
 
+    static string ReadHover(Bitmap frame, Rectangle body, int obstruct)
+    {
+        Reset(false,false);
+        hoverFrame=frame;hoverBorder=new Point(body.Left-1,body.Top+12);obstructFrames=obstruct;
+        captures=scans=0;
+        try {
+            return (string)robotType.GetMethod("HoverTextCore",Any).Invoke(robot,new object[]{Bag(0),true,3});
+        } catch(TargetInvocationException ex) {
+            if(!(ex.InnerException is InvalidOperationException) || !ex.InnerException.Message.StartsWith("未能读清"))throw;
+            return null;
+        } finally { hoverFrame=null; }
+    }
+
     static void TestTooltipTargets(string fixtures, Type rules)
     {
         var locate=app.GetType("Recognition").GetMethod("TooltipBodies",Any,null,new[]{pixelsType},null);
         var select=rules.GetMethod("StoragePanel",Any);
+        Func<string,string,bool> exclude=(text,label) => (bool)routeType.GetMethod("IsLowReliquary",Any)
+            .Invoke(null,new object[]{text,label});
+        const string known="誓约未完成圣物匣\n有级\n圣物匣\n固有属性";
+        Check(exclude(known,"稀有级") && exclude(known,"罕见级"),"known reliquary with independent low-grade caption");
+        Check(!exclude(known,null) && !exclude(known,"传奇级") && !exclude(known+"\n传奇级\n稀有级","稀有级"),
+            "unverified or conflicting grade blocks fallback");
+        Check(!exclude("被污染的圣物匣\n制作材料\n固有属性","稀有级") && !exclude("未知圣物匣\n固有属性","稀有级") &&
+            !exclude("誓约未完成圣物匣","稀有级"),"materials and unverified equipment never use the reliquary fallback");
+        foreach(string name in new[]{"v140-reliquary-oath","v140-reliquary-wall"})
+        {
+            string file=Path.Combine(fixtures,name+".png");
+            if(!File.Exists(file)) { Console.WriteLine("SKIP missing local "+name);continue; }
+            using(var frame=new Bitmap(file))
+            {
+                var bodies=(List<Rectangle>)locate.Invoke(null,new[]{New(pixelsType,frame)});
+                Check(bodies.Count==1 && (Rectangle)select.Invoke(null,new object[]{frame,bodies})==bodies[0],
+                    name+" single backpack tooltip identified");
+                var text=ReadHover(frame,bodies[0],0);
+                Check(captures==2 && scans==captures,name+" stable hover scans each frame once");
+                Check(text=="稀有级" && !(bool)routeType.GetMethod("CachedEquipmentAllowed",Any).Invoke(null,new object[]{text}) &&
+                    !(bool)app.GetType("Recognition").GetMethod("IsMaterial",Any).Invoke(null,new object[]{text}) &&
+                    !(bool)app.GetType("CorrosionPolicy").GetMethod("IsWhiteEquipment",Any).Invoke(null,new object[]{text}),
+                    name+" missing OCR glyph yields exclusion only");
+                if(name=="v140-reliquary-oath")
+                {
+                    Func<int> reads=()=>(int)session.GetType().GetField("OcrReads",Any).GetValue(session);
+                    Check(ReadHover(frame,bodies[0],int.MaxValue)==null && reads()==1 && captures==4 && scans==4,
+                        "unchanged unconfirmed panel refused without repeated reads");
+                    Check(ReadHover(frame,bodies[0],3)==text && reads()==2 && captures==4 && scans==4,
+                        "restored border on same geometry permits a fresh read");
+                }
+            }
+        }
+        string iron=Path.Combine(fixtures,"..","synthesis","v140-material-slot2.png");
+        if(File.Exists(iron))
+        using(var frame=new Bitmap(iron))
+        {
+            Reset(true,false);
+            hoverFrame=frame;obstructFrames=0;
+            try { RunLoop(); } finally { hoverFrame=null; }
+            Check(deposits.SequenceEqual(new[]{"0->2"}) && logs.Any(x=>x.Contains("已确认入库：材料 铁锭（罕见级） → 2 号仓库")),
+                "receipt recovers the missing material grade after transfer");
+            var raw="口\n制作材料";
+            var bodies=(List<Rectangle>)locate.Invoke(null,new[]{New(pixelsType,frame)});
+            var field=routeType.GetField("receiptCaption",Any);
+            Action keep=delegate {
+                var caption=New(field.FieldType);
+                Set(caption,"Source",raw);
+                field.SetValue(null,caption);
+                using(var crop=frame.Clone(bodies[0],System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                    routeType.GetMethod("KeepHeader",Any).Invoke(null,new object[]{crop,null,System.Threading.CancellationToken.None});
+            };
+            keep();
+            Func<string,string> receipt=x=>(string)routeType.GetMethod("Receipt",Any).Invoke(null,new object[]{x,2,true});
+            Check(receipt(raw).Contains("铁锭（罕见级）") && receipt(raw).Contains("名称未读清（未知）"),
+                "isolated title corrects only the matching receipt, once");
+            keep();
+            Check(receipt(new string(raw.ToCharArray())).Contains("名称未读清（未知）") && field.GetValue(null)==null,
+                "same OCR text from another item cannot reuse the corrected receipt");
+            keep();
+            Check(((string)routeType.GetMethod("Receipt",Any).Invoke(null,new object[]{raw,1,false})).Contains("装备 名称未读清（未知）")
+                && field.GetValue(null)==null,"a material caption cannot affect equipment");
+            Reset(true,false);
+            differentFirstRead=true;
+            hoverFrame=frame;
+            try { RunLoop(); } finally { hoverFrame=null;differentFirstRead=false; }
+            Check(deposits.Count==0 && field.GetValue(null)==null && logs.Any(x=>x.Contains("二次核对未通过")),
+                "rejected second hover leaves no material caption");
+        }
+        else Console.WriteLine("SKIP missing local material receipt");
         string material=Path.Combine(fixtures,"..","synthesis","uncommon-material-tooltip.png");
         if(File.Exists(material))
         using(var crop=new Bitmap(material))
@@ -160,6 +263,76 @@ public static class WarehouseLoopRegression
         }
     }
 
+    static void TestShiftedCaptions(string fixtures, object prefs)
+    {
+        var save=prefs.GetType().GetMethod("Save",Any,null,new[]{typeof(int),typeof(int),typeof(bool),typeof(bool)},null);
+        var locate=app.GetType("Recognition").GetMethod("TooltipBodies",Any,null,new[]{pixelsType},null);
+        save.Invoke(prefs,new object[]{1,2,false,true});
+        try
+        {
+            foreach(int id in new[]{1,2,4})
+            {
+                string file=Path.Combine(fixtures,"v140-shift-"+id+".png");
+                if(!File.Exists(file)){Console.WriteLine("SKIP missing local comparison "+id);continue;}
+                using(var frame=new Bitmap(file))
+                {
+                    var bodies=(List<Rectangle>)locate.Invoke(null,new[]{New(pixelsType,frame)});
+                    var target=bodies[id==4 ? 1 : 0];
+                    string expected=id==1 ? "次元之剑\n不朽级" : id==4 ? "次元之剑\n传奇级" : "灵魂石碎片\n传奇级\n灵魂石";
+                    Check(ReadHover(frame,target,0)==expected && captures==2,"single stable read of backpack caption "+id);
+                    Reset(id==2,id!=2);
+                    hoverFrame=frame;
+                    try { RunLoop(); } finally { hoverFrame=null; }
+                    Check(id==4 ? deposits.Count==0 : deposits.SequenceEqual(new[]{id==2 ? "0->2" : "1->1"}),
+                        "only selected immortal gear and confirmed materials can enter storage "+id);
+                    using(var g=Graphics.FromImage(frame))
+                        g.FillRectangle(Brushes.Black,target.X+54,target.Y+36,36,15);
+                    Check(ReadHover(frame,target,0)==null,"missing grade blocks corrected caption "+id);
+                }
+            }
+            foreach(string name in new[]{"wing","wing-alt","bracer-gold","bracer-red","stone-day"})
+            {
+                string file=Path.Combine(fixtures,"v140-"+name+".png");
+                if(!File.Exists(file)){Console.WriteLine("SKIP missing storage fixture "+name);continue;}
+                using(var frame=new Bitmap(file))
+                {
+                    var bodies=(List<Rectangle>)locate.Invoke(null,new[]{New(pixelsType,frame)});
+                    bool accessory=name.StartsWith("bracer");
+                    string expected=accessory ? "深渊腕甲\n"+(name=="bracer-gold"?"传奇级":"不朽级") :
+                        name=="stone-day" ? "空灵魂石-折磨\n天界级\n灵魂石" : "蝙蝠翼膜\n稀有级";
+                    Check(ReadHover(frame,bodies[0],0)==expected && captures==2,"identified in one stable hover "+name);
+                    Reset(!accessory,accessory);hoverFrame=frame;
+                    try { RunLoop(); } finally { hoverFrame=null; }
+                    Check(accessory ? deposits.Count==0 : deposits.SequenceEqual(new[]{"0->2"}),"deposit only materials "+name);
+                    if(name=="wing") {
+                        using(var g=Graphics.FromImage(frame))
+                            g.FillRectangle(Brushes.Black,bodies[0].X+8,bodies[0].Y+6,204,18);
+                        Check(ReadHover(frame,bodies[0],0)==null,"no deposit when the isolated material title is lost");
+                    }
+                }
+            }
+            string stone=Path.Combine(fixtures,"v140-stone-cyan.png");
+            if(!File.Exists(stone)){Console.WriteLine("SKIP missing cyan stone");return;}
+            using(var frame=new Bitmap(stone))
+            {
+                var body=((List<Rectangle>)locate.Invoke(null,new[]{New(pixelsType,frame)})).Single();
+                Check(ReadHover(frame,body,0)=="空灵魂石-折磨\n天界级\n灵魂石" && captures==2,
+                    "cyan stone uses the title above the tooltip body");
+                Reset(true,false);hoverFrame=frame;
+                try { RunLoop(); } finally { hoverFrame=null; }
+                Check(deposits.SequenceEqual(new[]{"0->2"}),"celestial stone reaches only the material page");
+                foreach(int y in new[]{-22,10,30})
+                using(var masked=new Bitmap(frame))
+                {
+                    using(var g=Graphics.FromImage(masked))
+                        g.FillRectangle(Brushes.Gray,body.X+51,body.Y+y,118,18);
+                    Check(ReadHover(masked,body,0)==null,"missing stone title, grade or type blocks admission "+y);
+                }
+            }
+        }
+        finally { save.Invoke(prefs,new object[]{1,2,true,true}); }
+    }
+
     static void StubRobot(TypeDefinition type,string name,string f,params int[] args)
     {
         var m=type.Methods.Single(x=>x.Name==name);
@@ -193,7 +366,16 @@ public static class WarehouseLoopRegression
                 "released automation entry reaches tested deposit loop and routing state checks");
             foreach (string n in new[]{"CloseCube","EnsureStash","Wait","Park","Proof"}) StubRobot(r,n,null);
             StubRobot(r,"NeedHero","ReadScene");StubRobot(r,"See","ReadScene");StubRobot(r,"Say","Log",0);
-            StubRobot(r,"HoverText","Hover",0);StubRobot(r,"HoverTextCore","Hover",0);StubRobot(r,"ReadWarehouseTarget","Hover",0);StubRobot(r,"Click","Click",0,1,2);
+            // Redirect the synthetic deposit loop only. Keep HoverTextCore intact
+            // so real stored frames exercise both stabilization and recognition.
+            var hover=r.Methods.Single(m=>m.Name=="HoverTextCore");
+            var call=r.Methods.Single(m=>m.Name=="StoreVisiblePage").Body.Instructions.Single(i=>i.Operand==hover);
+            call.OpCode=OpCodes.Call;call.Operand=r.Module.ImportReference(typeof(WarehouseLoopRegression).GetMethod("SyntheticHover"));
+            StubRobot(r,"Move",null);StubRobot(r,"Capture","Capture");
+            var locate=a.MainModule.GetType("Recognition").Methods.Single(m=>m.Name=="TooltipBodies" && m.Parameters.Count==2);
+            var il=locate.Body.GetILProcessor();
+            il.InsertBefore(locate.Body.Instructions[0],il.Create(OpCodes.Call,a.MainModule.ImportReference(typeof(WarehouseLoopRegression).GetMethod("Scan"))));
+            StubRobot(r,"HoverText","Hover",0);StubRobot(r,"ReadWarehouseTarget","Hover",0);StubRobot(r,"Click","Click",0,1,2);
         });
         const string rules="TaskbarHeroItemRules.dll";
         WriteCopy(Path.Combine(source,rules),Path.Combine(temp,rules),delegate(AssemblyDefinition a) {
@@ -229,6 +411,7 @@ public static class WarehouseLoopRegression
             var settings=AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="TaskbarHeroItemRules").GetType("WarehouseSettings",true);
             TestTooltipTargets(fixtures,settings.Assembly.GetType("CorrosionTooltipEvidence",true));
             var prefs=settings.GetField("Current",Any).GetValue(null);
+            TestShiftedCaptions(fixtures,prefs);
             prefs.GetType().GetMethod("Save",Any,null,new[]{typeof(int),typeof(int)},null).Invoke(prefs,new object[]{2,1});
             Reset(true,true,2);RunLoop();Check(deposits.SequenceEqual(new[]{"0->1","1->2"}),"swapped mapping reverses both routes");
             prefs.GetType().GetMethod("Save",Any,null,new[]{typeof(int),typeof(int)},null).Invoke(prefs,new object[]{2,2});

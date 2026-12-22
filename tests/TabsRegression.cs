@@ -65,6 +65,30 @@ internal static class TabsRegression
             }
         }
         using(var live=new Bitmap(Path.Combine(args[0],"three-pages-second-live.png")))Check(Active(live)==2 && Can(live,3),"live three-page warehouse has selectable inactive third page");
+        string fourth = Path.Combine(args[0],"v140-four-pages-fourth.png");
+        if (!File.Exists(fourth)) Console.WriteLine("SKIP missing local v140-four-pages-fourth");
+        else using (var live = new Bitmap(fourth))
+        using (var second = new Bitmap(Path.Combine(args[0],"numbered-tabs-page2.png")))
+        using (var selectedTwo = second.Clone(new Rectangle(38,2,36,35),second.PixelFormat))
+        {
+            Check(Active(live)==4 && Can(live,1) && Can(live,2) && Can(live,3),
+                "selected fourth page allows a switch to the saved numbered destination");
+            bool rejected = false;
+            try { WarehouseTabs.TabPoint(Stash,4); } catch (ArgumentOutOfRangeException) { rejected = true; }
+            Check(!Can(live,4) && rejected && WarehouseTabs.MaxPage==3,"fourth page is not a transfer destination");
+            using (var hidden=(Bitmap)live.Clone())
+            {
+                using (var g=Graphics.FromImage(hidden)) g.FillRectangle(Brushes.Black,38,2,36,35);
+                Check(Active(hidden)==4 && !Can(hidden,2),"missing second tab stays blocked from page four");
+            }
+            using (var wrong=(Bitmap)live.Clone())
+            {
+                using (var g=Graphics.FromImage(wrong)) g.DrawImage(selectedTwo,new Rectangle(110,2,36,35),0,0,36,35,GraphicsUnit.Pixel);
+                Check(Active(wrong)==0,"selected two in fourth position cannot masquerade as four");
+            }
+            using (var g=Graphics.FromImage(live)) g.DrawImage(selectedTwo,new Rectangle(38,2,36,35),0,0,36,35,GraphicsUnit.Pixel);
+            Check(Can(live,2) && Active(live)==0,"simultaneous selected second and fourth tabs rejected");
+        }
         Console.WriteLine(checkedCases + " checks passed");
     }
 }

@@ -45,8 +45,8 @@ public static class CubePreparationRegression {
   Reset();menuOpen=true;Check(Run()&&clicks==1&&equipment&&!menuOpen,"an already open menu is used without toggling it closed");
   var defaults=(bool[])app.GetType("Recognition").GetMethod("DefaultGrades",A).Invoke(null,null);Check(defaults.Length==9&&defaults.Take(3).All(v=>v)&&defaults.Skip(3).All(v=>!v),"high-quality synthesis defaults remain off");
   Reset();mode=false;Check(!Run()&&clicks==0,"wrong mode cannot trigger category input");
-  Reset();Set(session,"PendingCraft",FormatterServices.GetUninitializedObject(app.GetType("CraftAttempt")));Check(!Run()&&clicks==0,"pending craft blocks configuration");
-  Reset();Set(session,"PendingCorrosion",FormatterServices.GetUninitializedObject(app.GetType("CorrosionAttempt")));Check(!Run()&&clicks==0,"pending corrosion blocks configuration");
+  Reset();session.GetType().GetProperty("PendingCraft",A).SetValue(session,FormatterServices.GetUninitializedObject(app.GetType("CraftAttempt")),null);Check(!Run()&&clicks==0,"pending craft blocks configuration");
+  Reset();session.GetType().GetProperty("PendingCorrosion",A).SetValue(session,FormatterServices.GetUninitializedObject(app.GetType("CorrosionAttempt")),null);Check(!Run()&&clicks==0,"pending corrosion blocks configuration");
   Reset();occupied=true;Check(Run()&&returns==1&&clicks==2,"occupied cube is returned before category change");
   Reset();occupied=returnFails=true;Check(!Run()&&returns==1&&clicks==0,"unreturned cube item blocks category change");
   Reset();menuKnown=false;Check(!Run()&&clicks==2&&!equipment,"unreadable menu closes without selecting or filling");

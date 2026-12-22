@@ -6,6 +6,8 @@ using System.Drawing;
 public static class WarehouseTabs
 {
     public const int MaxPage = 3;
+    // A manually selected fourth page can be the starting point, never a destination.
+    private const int LastVisiblePage = 4;
 
     public static Point TabPoint(Point stash, int page)
     {
@@ -48,7 +50,8 @@ public static class WarehouseTabs
         bool active = HasFrame(data,width,left,stash.Y+54,true);
         int top = stash.Y + (active ? 54 : 58);
         if (!active && !HasFrame(data,width,left,top,false)) return 0;
-        // The two numerals can shift vertically with the selected style. Match their
+        if (page == 4) return active && HasFour(data,width,left+16,top) ? 2 : 0;
+        // The numerals can shift vertically with the selected style. Match their
         // stroke layout across rows, allowing that vertical shift, before targeting a tab.
         int digit = HasThree(data,width,left+16,top) ? 3 : ReadNumber(data,width,left+16,top);
         if (digit != page) return 0;
@@ -80,7 +83,7 @@ public static class WarehouseTabs
     {
         if (!Fits(data,width,height,stash,1)) return 0;
         int selected = 0;
-        for (int page=1; page<=MaxPage; page++)
+        for (int page=1; page<=LastVisiblePage; page++)
         {
             if (!Fits(data,width,height,stash,page) || ReadTab(data,width,stash,page) != 2) continue;
             if (selected != 0) return 0;
@@ -101,6 +104,18 @@ public static class WarehouseTabs
                 NumberPixel(data,width,center-3,y+9) && NumberPixel(data,width,center+1,y+9)) return true;
         }
         return false;
+    }
+
+    private static bool HasFour(byte[] data,int width,int center,int top)
+    {
+        // Selected 4 has a right stem, sloped left stroke and wide lower crossbar.
+        int y = top + 9;
+        return NumberPixel(data,width,center+1,y) && !NumberPixel(data,width,center-2,y) &&
+            NumberPixel(data,width,center-2,y+3) && NumberPixel(data,width,center+1,y+3) &&
+            NumberPixel(data,width,center-3,y+6) && !NumberPixel(data,width,center-1,y+6) &&
+            NumberPixel(data,width,center-4,y+8) && NumberPixel(data,width,center,y+8) &&
+            NumberPixel(data,width,center+3,y+8) && !NumberPixel(data,width,center-2,y+11) &&
+            NumberPixel(data,width,center+1,y+11);
     }
 
     public static bool CanSelect(byte[] data, int width, int height, Point stash, int page)

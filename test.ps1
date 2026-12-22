@@ -9,7 +9,7 @@ function Case([string]$Name,[string[]]$ExtraSources=@(),[string[]]$Arguments=@()
     $test=Join-Path $testRoot $Name
     New-Item -ItemType Directory -Force $test | Out-Null
     foreach ($binaryName in 'TaskbarHero挂机助手.exe','TaskbarHeroItemRules.dll','TaskbarHeroAnalytics.dll','FrameCapture.dll','AntdUI.dll') { Copy-Item -LiteralPath (Join-Path $release $binaryName) -Destination $test }
-    if ($Name -ne 'AssetRequirementsTests' -and (Test-Path -LiteralPath (Join-Path $release 'assets'))) { Copy-Item -LiteralPath (Join-Path $release 'assets') -Destination $test -Recurse }
+    if ($Name -notin 'AssetRequirementsTests','LiveDpsRegression' -and (Test-Path -LiteralPath (Join-Path $release 'assets'))) { Copy-Item -LiteralPath (Join-Path $release 'assets') -Destination $test -Recurse }
     $compile=@('/nologo','/platform:x64','/r:System.Drawing.dll',('/out:'+(Join-Path $test ($Name+'.exe'))))
     if ($Forms) { $compile+='/r:System.Windows.Forms.dll' }
     if ($Cecil) {
@@ -27,6 +27,8 @@ function Case([string]$Name,[string[]]$ExtraSources=@(),[string[]]$Arguments=@()
 }
 Case SettingsRegression @('src\Rules\WarehouseSettings.cs','src\Rules\WarehouseTabs.cs') -Forms
 Case RecoveryTests -Forms -AppArgument
+Case LiveDpsRegression @('integrations\WarmBedBridge\DamagePolicy.cs')
+Case WatchRegression -Arguments @($release) -Cecil
 Case AssetRequirementsTests @('src\Rules\RecognitionAssets.cs')
 if ($Visual) {
     if (!(Test-Path -LiteralPath $fixtures)) { throw 'Import local test fixtures before visual verification; see docs/ASSETS.md.' }
@@ -34,10 +36,15 @@ if ($Visual) {
     Case TabsRegression @('src\Rules\WarehouseTabs.cs') @((Join-Path $fixtures 'warehouse'))
     Case ChestRegressionTests -Arguments @((Join-Path $fixtures 'chests')) -AppArgument
     Case PlagueCapacityRegression -Arguments @((Join-Path $fixtures 'chests\v140-plague-full.png')) -Cecil -AppArgument
+    Case CorrosionReceiptRegression -Arguments @((Join-Path $fixtures 'synthesis')) -Cecil -AppArgument
+    Case InventoryScanRegression -Cecil -AppArgument
     Case BossChestRegression @('src\App\ActBossAssets.cs') -AppArgument
     Case CubeRegression -Arguments @((Join-Path $fixtures 'synthesis'),'fixed') -AppArgument
     Case CubeMenuOcrRegression -Arguments @((Join-Path $fixtures 'synthesis\equipment-menu-live.png')) -AppArgument
     Case CubePreparationRegression -Arguments @($release) -Cecil
+    Case MaterialPreparationRegression -Arguments @((Join-Path $fixtures 'synthesis')) -Cecil -AppArgument
+    Case MaterialSynthesisRegression -Arguments @((Join-Path $fixtures 'synthesis')) -Cecil -AppArgument
+    Case AccessorySynthesisRegression -Arguments @((Join-Path $fixtures 'synthesis')) -Cecil -AppArgument
     Case HeroToolbarRegression -Arguments @((Join-Path $fixtures 'synthesis')) -Cecil -AppArgument
     Case PreviewLayouts -Arguments @($testRoot) -Forms -AppArgument
 }

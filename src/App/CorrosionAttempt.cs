@@ -1,10 +1,15 @@
 using System;
+using System.Drawing;
 
 internal sealed class CorrosionAttempt
 {
 	internal readonly int Count;
 
 	internal readonly ulong MaterialsHash;
+
+	private Point? hero;
+	private int offset;
+	private ulong bagAfterLoading;
 
 	private int emptyCount;
 
@@ -38,9 +43,27 @@ internal sealed class CorrosionAttempt
 
 	internal void MarkSubmitted(DateTime now)
 	{
+		if (Submitted) throw new InvalidOperationException("本批腐蚀已经提交。");
 		Submitted = true;
 		SubmittedUtc = now;
 		emptyCount = 0;
+	}
+
+	// The same visible slots must still be present after the cube clears.
+	// Returning equipment also clears the cube, but changes the backpack.
+	internal void RememberBag(Scene scene, ulong hash)
+	{
+		if (Submitted || !scene.Hero.HasValue || !scene.InventoryGridKnown)
+			throw new InvalidOperationException("未能核实腐蚀前的背包位置。");
+		hero = scene.Hero;
+		offset = scene.InventoryOffset;
+		bagAfterLoading = hash;
+	}
+
+	internal bool SameBag(Scene scene, ulong hash)
+	{
+		return hero.HasValue && scene.Hero == hero && scene.InventoryGridKnown &&
+			scene.InventoryOffset == offset && bagAfterLoading == hash;
 	}
 
 	internal bool ObserveEmpty(DateTime now, bool idle)

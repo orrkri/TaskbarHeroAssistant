@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-internal sealed class GameRobot
+internal sealed partial class GameRobot
 {
 	private readonly Template corrosionMode = new Template("corrosion_mode");
 
@@ -44,6 +44,8 @@ internal sealed class GameRobot
 	private readonly string backgroundLibrary;
 
 	private VirtualInput virtualInput;
+
+	private int emptyViewTicks;
 
 	private IntPtr game;
 
@@ -150,7 +152,7 @@ internal sealed class GameRobot
 		return num;
 	}
 
-	private void EnsureCubeMode(bool corrosion)
+	private bool EnsureCubeMode(bool corrosion)
 	{
 		if (session.PendingCorrosion != null)
 		{
@@ -161,12 +163,13 @@ internal sealed class GameRobot
 		Point c = scene.Cube.Value;
 		if (corrosion ? InCorrosion(scene) : vision.Synthesis.Matches(scene.Frame, c.X + 72, c.Y + 59))
 		{
-			return;
+			return true;
 		}
-		if (session.PendingCraft != null || session.PendingCorrosion != null)
+		if (CubeBusy())
 		{
 			throw new RetryableOperationException("魔方仍有待核对请求，暂不切换功能。");
 		}
+		if (CubeModeMenu.IsProduction(scene)) return false;
 		bool nineSlots = InCorrosion(scene) || vision.Synthesis.Matches(scene.Frame, c.X + 72, c.Y + 59);
 		if (nineSlots && CorrosionSlots(scene).Count > 0)
 		{
@@ -194,7 +197,7 @@ internal sealed class GameRobot
 		Click(new Point(c.X + 112, c.Y + (corrosion ? 149 : 96)), false, () => label.Matches(See().Frame, c.X + dx, c.Y + dy));
 		if (WaitForScene((Scene s) => s.Cube == c && ((!corrosion) ? vision.Synthesis.Matches(s.Frame, c.X + 72, c.Y + 59) : InCorrosion(s)), 1800))
 		{
-			return;
+			return true;
 		}
 		throw new RetryableOperationException("魔方功能切换尚未确认，将重新检查。");
 	}
@@ -239,7 +242,7 @@ internal sealed class GameRobot
 			{
 				return false;
 			}
-			EnsureCubeMode(false);
+			if (!EnsureCubeMode(false)) return false;
 			Say("腐蚀检查结束，已切回装备合成，继续处理其他品质。");
 			return true;
 		}, token);
@@ -251,7 +254,7 @@ internal sealed class GameRobot
 		{
 			return;
 		}
-		EnsureCubeMode(true);
+		if (!EnsureCubeMode(true)) return;
 		Scene scene = See();
 		Point value = scene.Cube.Value;
 		if (!CorrosionBackpackOnly(scene))
@@ -266,7 +269,7 @@ internal sealed class GameRobot
 						WarehouseChoice.DisableTarget(fresh.Frame, value, corrosionUnchecked, corrosion: true) == target;
 				}, beforeMove: false);
 			}
-			if (!WaitForScene(CorrosionBackpackOnly, 1200))
+			if (!WaitForScene(s => s.Cube == value && CorrosionBackpackOnly(s), 1200))
 			{
 				throw new RetryableOperationException("腐蚀的仓库选项尚未确认关闭，未投入物品。");
 			}
@@ -285,6 +288,7 @@ internal sealed class GameRobot
 		{
 			if (batches < 12 && session.PendingCorrosion == null && !(DateTime.UtcNow < session.CorrosionRetryAfterUtc))
 			{
+				var loaded = new List<Rectangle>();
 				foreach (Rectangle bagSlot in page.InventoryItems())
 				{
 					scene = See();
@@ -334,19 +338,22 @@ internal sealed class GameRobot
 									Scene scene2 = See();
 									return SameCorrosionBagSlot(page, scene2, bagSlot) && CorrosionBackpackOnly(scene2) && scene2.Frame.Hash(bagSlot) == hash && CorrosionSlots(scene2).Count == before;
 								});
-								if (!WaitForScene((Scene s) => CorrosionBackpackOnly(s) && CorrosionSlots(s).Count == before + 1 && s.Frame.Hash(bagSlot) != hash, 1500))
+								if (!WaitForScene(s => SameCorrosionBagSlot(page, s, bagSlot) && CorrosionBackpackOnly(s) &&
+									CorrosionSlots(s).Count == before + 1 && s.Frame.Hash(bagSlot) != hash, 1500))
 								{
 									ReturnCubeItems();
 									session.CorrosionRetryAfterUtc = DateTime.UtcNow.AddSeconds(30.0);
 									return;
 								}
-								if (CorrosionSlots(See()).Count == 9)
+								loaded.Add(bagSlot);
+								if (loaded.Count == 9)
 								{
 									batches++;
-									if (!SubmitCorrosionBatch())
+									if (!SubmitCorrosionBatch(page, loaded))
 									{
 										return;
 									}
+									loaded.Clear();
 								}
 							}
 						}
@@ -355,7 +362,7 @@ internal sealed class GameRobot
 				if (CorrosionSlots(See()).Count > 0 && session.PendingCorrosion == null)
 				{
 					batches++;
-					SubmitCorrosionBatch();
+					SubmitCorrosionBatch(page, loaded);
 				}
 			}
 		}, token);
@@ -376,7 +383,7 @@ internal sealed class GameRobot
 		return false;
 	}
 
-	private bool SubmitCorrosionBatch()
+	private bool SubmitCorrosionBatch(Scene page, List<Rectangle> loaded)
 	{
 		if (session.PendingCorrosion != null)
 		{
@@ -454,10 +461,13 @@ internal sealed class GameRobot
 			{
 				throw new RetryableOperationException("腐蚀材料发生变化，重新核对。");
 			}
+			if (loaded.Count != list.Count || loaded.Any(slot => !SameCorrosionBagSlot(page, scene, slot)))
+				throw new RetryableOperationException("腐蚀投入数量或背包位置发生变化，未提交。");
 			CorrosionAttempt pending = new CorrosionAttempt(list.Count, hash)
 			{
 				Receipt = receipt
 			};
+			pending.RememberBag(scene, BagHash(scene));
 			if (!CorrosionReceipt.PreviouslyUnverified(session.UnverifiedCorrosionBatches, pending.MaterialsHash))
 			{
 				Proof("最近腐蚀前材料");
@@ -470,7 +480,8 @@ internal sealed class GameRobot
 					{
 						return false;
 					}
-					return CorrosionHash(scene2) == hash && pending.Receipt.StartsAt(ReadCorrosionBalance(scene2));
+					return CorrosionHash(scene2) == hash && pending.SameBag(scene2, BagHash(scene2)) &&
+						pending.Receipt.StartsAt(ReadCorrosionBalance(scene2));
 				}, true, delegate
 				{
 					pending.MarkSubmitted(DateTime.UtcNow);
@@ -585,18 +596,25 @@ internal sealed class GameRobot
 		}
 	}
 
-	internal Scene See()
+	private void CheckGameWindow()
 	{
 		token.ThrowIfCancellationRequested();
 		if (GameVision.FindWindow() != game)
 		{
 			throw new InvalidOperationException("游戏进程已变化，已停止。");
 		}
+	}
+
+	internal Scene See()
+	{
+		CheckGameWindow();
 		using (Bitmap bitmap = Capture())
 		{
 			Scene scene = vision.Inspect(bitmap);
 			if (ConnectionStatus.IsRetrying(scene.Frame, token))
 			{
+				// Recovery creates a new GameRobot. The alert can disappear before its first frame.
+				session.AwaitingReconnect = true;
 				throw new RetryableOperationException("游戏服务器无响应，等待游戏重连后继续核对结果。");
 			}
 			if (scene.Hero.HasValue)
@@ -745,31 +763,38 @@ internal sealed class GameRobot
 	{
 		Move(Center(r), 60);
 		Stopwatch stopwatch = Stopwatch.StartNew();
-		ulong num = 0uL;
-		bool flag = false;
+		List<Rectangle> previous = null;
+		ulong? rejectedImage = null;
+		int unchanged = 0;
 		while (stopwatch.ElapsedMilliseconds < 2000)
 		{
 			token.ThrowIfCancellationRequested();
 			using (Bitmap b = Capture())
 			{
 				Pixels f = new Pixels(b);
-				List<Rectangle> list = Recognition.TooltipBodies(f, token);
-				if (list.Count > 0)
+				List<Rectangle> list = corrosionSource == 4 ? Recognition.MaterialTooltipBodies(f, token) : Recognition.TooltipBodies(f, token);
+				if (list.Count == 0 || previous == null || !previous.SequenceEqual(list))
 				{
-					ulong num2 = 0uL;
-					foreach (Rectangle item in list)
+					rejectedImage = null;
+				}
+				else
+				{
+					// Only suppress repeat storage failures on identical panels.
+					// Include their borders, since those establish the panel roles.
+					ulong image = 0;
+					if (corrosionSource == 3)
+						foreach (Rectangle item in list)
+							image = image * 31 + f.Hash(Rectangle.Inflate(item, 1, 0));
+					if (rejectedImage == image)
 					{
-						num2 = num2 * 31 + (uint)item.X;
-						num2 = num2 * 31 + (uint)item.Y;
-						num2 = num2 * 31 + (uint)item.Width;
-						num2 = num2 * 31 + (uint)item.Height;
+						if (++unchanged >= 2) break;
 					}
-					if (flag && num2 == num)
+					else
 					{
 						try
 						{
 							session.OcrReads++;
-							return Recognition.ReadSelectedTooltipCore(b, token, acceptEquipmentWithoutGrade, corrosionSource);
+							return Recognition.ReadLocatedTooltip(b, list, token, acceptEquipmentWithoutGrade, corrosionSource);
 						}
 						catch (InvalidOperationException ex)
 						{
@@ -777,19 +802,16 @@ internal sealed class GameRobot
 							{
 								throw;
 							}
+							if (corrosionSource == 3) rejectedImage = image;
+							unchanged = 0;
 						}
 					}
-					num = num2;
-					flag = true;
 				}
-				else
-				{
-					flag = false;
-				}
+				previous = list;
 			}
-			Wait(60);
+			Wait(rejectedImage.HasValue ? 150 : 60);
 		}
-		Proof("提示读取失败");
+		Proof(corrosionSource == 5 ? "饰品合成提示读取失败" : corrosionSource == 4 ? "材料合成提示读取失败" : "提示读取失败");
 		throw new InvalidOperationException("未能读清当前物品提示，将稍后重试。");
 	}
 
@@ -982,16 +1004,44 @@ internal sealed class GameRobot
 		}
 	}
 
+	private const int FullView = 3 * 7;
+
+	private static int CountVisibleEmpty(Scene scene)
+	{
+		InventoryScan.RequireGrid(scene);
+		return scene.InventoryItems().Count(r => Recognition.Quality(scene.Frame, r) == Grade.Empty);
+	}
+
+	// Only the distance is reused. A miss must not skip any part of the
+	// normal top-to-bottom measurement.
+	private bool TryEmptyView(int ticks)
+	{
+		if (!background || ticks < 2 || ticks > 10) return false;
+		token.ThrowIfCancellationRequested();
+		Scene fresh = ScrollInventory(-ticks);
+		token.ThrowIfCancellationRequested();
+		if (CountVisibleEmpty(fresh) == FullView)
+		{
+			session.Capacity.ObserveFreeSlots(FullView);
+			return true;
+		}
+		HomeInventory();
+		return false;
+	}
+
 	private bool ScanInventory(ref int mode)
 	{
 		int scanMode = mode;
+		int hint = emptyViewTicks;
+		emptyViewTicks = 0;
 		session.Capacity.BeginScan();
 		HomeInventory();
+		bool direct = scanMode == 2 && TryEmptyView(hint);
+		int emptyPage = 0;
 		ulong fingerprint = 1469598103934665603uL;
-		int num = InventoryScan.Walk(NeedHero, () => ScrollInventory(-1), delegate(Scene scene, int page)
+		int num = direct ? 1 : InventoryScan.WalkUntil(NeedHero, () => ScrollInventory(-1), delegate(Scene scene, int page)
 		{
-			fingerprint = (fingerprint ^ BagHash(scene)) * 1099511628211L;
-			Say("检查完整背包：第 " + page + " 段。");
+			Scene after = scene;
 			if (scanMode != 2)
 			{
 				if (scanMode != 0 && CanScheduleChest() && ChestLocator.Find(scene.Frame, token) != null)
@@ -1001,21 +1051,31 @@ internal sealed class GameRobot
 				}
 				else
 				{
+					fingerprint = (fingerprint ^ BagHash(scene)) * 1099511628211L;
+					Say("检查完整背包：第 " + page + " 段。");
 					StoreVisiblePage();
+					after = NeedHero();
 				}
 			}
-			Scene after = NeedHero();
-			InventoryScan.RequireGrid(after);
-			session.Capacity.ObserveFreeSlots(after.InventoryItems().Count((Rectangle r) => Recognition.Quality(after.Frame, r) == Grade.Empty));
+			int free = CountVisibleEmpty(after);
+			session.Capacity.ObserveFreeSlots(free);
+			// Only a capacity-only pass may end early. The viewport holds at most
+			// three rows of seven and the scan keeps the maximum, never a sum.
+			if (free == FullView && emptyPage == 0) emptyPage = page;
+			return scanMode == 2 && free == FullView;
 		}, token);
+		token.ThrowIfCancellationRequested();
 		HomeInventory();
+		token.ThrowIfCancellationRequested();
 		session.Capacity.FinishScan();
-		Say("已检查完整背包，共 " + num + " 段；已回到顶部，确认空位至少 " + session.Capacity.FreeSlots + " 格。");
+		Say((scanMode == 2 ? "已复查背包空位" : "已检查完整背包") + "，共 " + num +
+			" 段，已回到顶部，确认空位至少 " + session.Capacity.FreeSlots + " 格。" + (direct ? "（按上次位置重新测量）" : ""));
 		mode = scanMode;
 		if (scanMode == 2)
 		{
 			return false;
 		}
+		if (emptyPage > 0) emptyViewTicks = emptyPage - 1;
 		return session.ObserveFullInventory(fingerprint);
 	}
 
@@ -1023,6 +1083,7 @@ internal sealed class GameRobot
 	{
 		Scene s = NeedHero();
 		InventoryScan.RequireGrid(s);
+		if (CubeModeMenu.IsProduction(s)) return;
 		bool flag = false;
 		foreach (Rectangle item in s.InventoryItems())
 		{
@@ -1217,6 +1278,13 @@ internal sealed class GameRobot
 		return false;
 	}
 
+	internal void SaveCubeRejection(Scene scene)
+	{
+		if (dir == null) return;
+		using (Bitmap image = scene.Frame.Crop(new Rectangle(0, 0, scene.Frame.W, scene.Frame.H)))
+			FrameCapture.SaveProof(image, Path.Combine(dir, "魔方选项复核失败.png"), ImageFormat.Png);
+	}
+
 	private bool CheckAutofill(Point cube)
 	{
 		for (int attempt = 0; ; attempt++)
@@ -1251,7 +1319,7 @@ internal sealed class GameRobot
 	private void Synthesize()
 	{
 		OpenCube();
-		EnsureCubeMode(false);
+		if (!EnsureCubeMode(false)) return;
 		CubePreparation.Configure(this);
 		Wait(100);
 		Scene s = See();
@@ -1300,7 +1368,7 @@ internal sealed class GameRobot
 		if (text != null)
 		{
 			Proof("当前合成识别");
-			Say("本批未提交，退回背包后重试。原因：" + text);
+			Say("本批未合成。原因：" + ExplainSkippedBatch(s, c, "装备", text));
 			ReturnCubeItems();
 			return;
 		}
@@ -1371,6 +1439,11 @@ internal sealed class GameRobot
 
 	private void ResolvePendingCraft()
 	{
+		if (session.PendingCraft != null && session.PendingCraft.Kind != CraftAttempt.Category.Equipment)
+		{
+			ResolveSpecialResult(session.PendingCraft);
+			return;
+		}
 		ulong num = 0uL;
 		int num2 = 0;
 		if (session.PendingCraft != null)
@@ -1499,21 +1572,132 @@ internal sealed class GameRobot
 		}
 	}
 
+	private CraftAttempt.Category? ReturnPage(Scene scene, Point cube)
+	{
+		// A full backpack may lack a grid marker. The only click is inside the cube.
+		if (scene.Cube != cube || !scene.Hero.HasValue ||
+			session.PendingCraft != null || session.PendingCorrosion != null) return null;
+		if (!session.SpecialModePending && CubePreparation.EquipmentReady(this, scene, cube))
+			return CraftAttempt.Category.Equipment;
+		// After a restart a previously loaded accessory or material page may still be open.
+		if (!session.MaterialModePending && CubePreparation.AccessoryReady(this, scene, cube))
+			return CraftAttempt.Category.Accessory;
+		if (!session.AccessoryModePending && CubePreparation.MaterialReady(this, scene, cube))
+			return CraftAttempt.Category.Material;
+		return null;
+	}
+
+	// The arrow pulses under the pointer. Sample its 2x2 pixels by shape,
+	// including the black outline, instead of matching an animation frame.
+	private const string ReturnArrow =
+		".#X#...." +
+		"#XX###.." +
+		"XXXXXX#." +
+		"#XX###X#" +
+		".#X#.#X#" +
+		"..###X#." +
+		"....##..";
+
+	private static bool HasReturnArrow(Scene scene, Point cube)
+	{
+		Pixels frame = scene.Frame;
+		var icon = new Rectangle(cube.X + 76, cube.Y + 234, 16, 14);
+		if (!frame.Contains(icon)) return false;
+		for (int i = 0; i < ReturnArrow.Length; i++)
+		{
+			int x = icon.X + 1 + (i % 8) * 2, y = icon.Y + 1 + (i / 8) * 2;
+			int r = frame.R(x, y), g = frame.G(x, y), b = frame.B(x, y);
+			char pixel = r + g + b < 30 ? '#' : r >= 110 && g >= 90 && r > b ? 'X' : '.';
+			if (pixel != ReturnArrow[i]) return false;
+		}
+		return true;
+	}
+
+	private static bool HasReturnTip(Pixels frame, Point cube)
+	{
+		var tip = new Rectangle(cube.X + 18, cube.Y + 201, 130, 22);
+		if (!frame.Contains(tip)) return false;
+		int letters = 0;
+		for (int x = tip.Left; x < tip.Right; x++)
+		{
+			if (frame.R(x, tip.Top + 2) > 15 || frame.R(x, tip.Bottom - 3) > 15) return false;
+			for (int y = tip.Top + 6; y < tip.Bottom - 6; y++)
+				if (frame.R(x, y) > 128) letters++;
+		}
+		return letters >= 320 && letters <= 380;
+	}
+
+	private static bool SameReturnGrid(Scene initial, Scene fresh, Point cube)
+	{
+		// Hovering the arrow shows “一键取出方块中的物品” over the lower left
+		// of the grid. Compare all visible cells, including both sides of this strip.
+		var grid = new Rectangle(cube.X + 98, cube.Y + 136, 116, 116);
+		if (initial.Frame.Hash(grid) == fresh.Frame.Hash(grid)) return true;
+		if (!HasReturnTip(fresh.Frame, cube)) return false;
+		var top = new Rectangle(grid.X, grid.Y, 116, 65);
+		var side = new Rectangle(grid.X + 50, grid.Y + 65, 66, 22);
+		var bottom = new Rectangle(grid.X, grid.Y + 87, 116, 29);
+		return initial.Frame.Hash(top) == fresh.Frame.Hash(top) && initial.Frame.Hash(side) == fresh.Frame.Hash(side)
+			&& initial.Frame.Hash(bottom) == fresh.Frame.Hash(bottom);
+	}
+
+	private bool ReturnAll(Scene initial)
+	{
+		if (!initial.Cube.HasValue) return false;
+		Point cube = initial.Cube.Value;
+		if (!HasReturnArrow(initial, cube) || InCorrosion(initial)) return false;
+		var category = ReturnPage(initial, cube);
+		if (!category.HasValue || EmptyGrid(initial, cube))
+			throw new RetryableOperationException("撤回前未确认合成类别、来源或物品，暂不点击。");
+		session.Capacity.BeginScan();
+		Click(new Point(cube.X + 83, cube.Y + 241), false, delegate
+		{
+			Scene fresh = See();
+			if (fresh.Hero == initial.Hero && ReturnPage(fresh, cube) == category &&
+				HasReturnArrow(fresh, cube) && SameReturnGrid(initial, fresh, cube)) return true;
+			SaveCubeRejection(fresh);
+			throw new RetryableOperationException("撤回按钮或九格内容发生变化，未点击。");
+		}, beforeMove: false);
+		int emptyFrames = 0;
+		if (!WaitForScene(delegate(Scene check)
+		{
+			bool cleared = check.Hero == initial.Hero && ReturnPage(check, cube) == category &&
+				EmptyGrid(check, cube) && !HasReturnArrow(check, cube);
+			emptyFrames = cleared ? emptyFrames + 1 : 0;
+			return emptyFrames >= 2;
+		}, 1800))
+			throw new RetryableOperationException("一键撤回后尚未确认九格清空，暂不重复点击。");
+		Say("已一键撤回未合成物品，确认魔方九格已清空。");
+		return true;
+	}
+
 	internal void ReturnCubeItems()
 	{
+		if (session.PendingCraft != null)
+			throw new InvalidOperationException("上一批合成结果尚未核对，不能撤回。");
 		if (session.PendingCorrosion != null)
 		{
 			throw new InvalidOperationException(session.PendingCorrosion.Receipt.PendingMessage("存在上次未核实的腐蚀记录"));
 		}
 		session.CubeReturnPending = true;
+		Scene first = See();
+		if (ReturnAll(first))
+		{
+			session.CubeReturnPending = false;
+			return;
+		}
 		for (int num = 8; num >= 0; num--)
 		{
-			Scene s = See();
+			Scene s = num == 8 ? first : See();
 			if (!s.Cube.HasValue)
 			{
 				throw new RetryableOperationException("退回材料时魔方面板已关闭，将重新打开后继续。");
 			}
+			if (CubeModeMenu.IsProduction(s))
+				throw new RetryableOperationException("物品尚未退回，请先将魔方从制作切回原页面。");
 			Rectangle slot = Scene.Material(s.Cube.Value, num);
+			if (session.SpecialModePending && !SpecialReady(s, s.Cube.Value, session.AccessoryModePending))
+				throw new RetryableOperationException("退回物品前来源或类别已变化，暂不点击。");
 			if (!Recognition.EmptyMaterial(s.Frame, slot))
 			{
 				ulong before = s.Frame.Hash(slot);
@@ -1521,7 +1705,8 @@ internal sealed class GameRobot
 				Click(Center(slot), true, delegate
 				{
 					Scene scene = See();
-					return scene.Cube == s.Cube && scene.Frame.Hash(slot) == before;
+					return scene.Cube == s.Cube && !CubeModeMenu.IsProduction(scene) && scene.Frame.Hash(slot) == before &&
+						(!session.SpecialModePending || SpecialReady(scene, s.Cube.Value, session.AccessoryModePending));
 				});
 				if (!WaitForScene((Scene check) => check.Cube == s.Cube && Recognition.EmptyMaterial(check.Frame, slot), 1200))
 				{
@@ -1608,6 +1793,11 @@ internal sealed class GameRobot
 			{
 				ResolvePendingCorrosion();
 			}
+			if (session.SpecialModePending)
+			{
+				if (session.PendingCraft != null) ResolvePendingCraft();
+				RestoreEquipmentMode();
+			}
 			if (session.CubeReturnPending && session.PendingCorrosion == null)
 			{
 				OpenCube();
@@ -1632,13 +1822,20 @@ internal sealed class GameRobot
 			Proof("背包定位");
 			do
 			{
+				Scene scene = NeedHero();
+				if (KeepProductionPage(scene))
+				{
+					if (once) break;
+					Wait(750);
+					continue;
+				}
 				int num = chests;
 				bool flag = session.Capacity.ShouldProcessFirst(WarehouseRouting.AllDeferred(storeMaterials));
-				if (collectChests && !flag)
+				if (CanScheduleChest() && !flag)
 				{
 					OpenChests();
+					scene = NeedHero();
 				}
-				Scene scene = NeedHero();
 				ulong fingerprint = BagHash(scene);
 				if (session.ShouldProcess(fingerprint, DateTime.UtcNow) || session.NeedsSort || (flag && DateTime.UtcNow >= session.SpaceRetryAfterUtc))
 				{
@@ -1660,6 +1857,10 @@ internal sealed class GameRobot
 					{
 						flag3 = CorrodeWhiteItems();
 					}
+					if (session.AccessoryEnabled && DateTime.UtcNow >= session.NextAccessoryCheckUtc)
+						flag2 |= SynthesizeAccessories();
+					if (session.MaterialGrades.Any(enabled => enabled) && DateTime.UtcNow >= session.NextMaterialCheckUtc)
+						flag2 |= SynthesizeMaterials();
 					flag2 |= StoreWanted(prioritizeSpace: true);
 					if (session.PendingCorrosion == null && allowed.Any((bool x) => x) && (flag2 || flag3 || stored + storedMaterials != num2 || flag))
 					{
@@ -1728,24 +1929,34 @@ internal sealed class GameRobot
 
 	private void WaitForConnection()
 	{
-		bool flag = false;
+		int readyFrames = 0;
 		while (true)
 		{
-			token.ThrowIfCancellationRequested();
+			CheckGameWindow();
+			ConnectionStatus.Warning warning;
 			using (Bitmap b = Capture())
 			{
-				if (!ConnectionStatus.IsRetrying(new Pixels(b), token))
+				Pixels frame = new Pixels(b);
+				warning = ConnectionStatus.ReadWarning(frame, token);
+				if (warning == ConnectionStatus.Warning.Retrying) session.AwaitingReconnect = true;
+				if (!session.AwaitingReconnect) return;
+
+				// A login or loading screen can outlast the alert and the normal retry budget.
+				bool ready = warning == ConnectionStatus.Warning.None &&
+					(vision.Hero.Find(frame, new Rectangle(0, 0, frame.W, frame.H), token).HasValue ||
+					 HeroEntry.FindClosed(frame, token).HasValue);
+				readyFrames = ready ? readyFrames + 1 : 0;
+				if (readyFrames >= 2)
 				{
-					break;
+					session.AwaitingReconnect = false;
+					Say("已连续两次确认英雄背包或入口，继续核对未完成操作。");
+					return;
 				}
 			}
-			flag = true;
-			Say("游戏服务器无响应，正在等待游戏自动重连；恢复后继续核对上一批结果。");
+			Say(warning == ConnectionStatus.Warning.Retrying
+				? "游戏服务器无响应，正在等待游戏自动重连。按 F9 可停止。"
+				: "重连后等待英雄背包或入口稳定出现，暂不点击。如有登录提示请先处理，按 F9 可停止。");
 			Wait(5000);
-		}
-		if (flag)
-		{
-			Say("服务器重试提示已消失，恢复画面和未完成操作检查。");
 		}
 	}
 
@@ -2032,10 +2243,14 @@ internal sealed class GameRobot
 		return CorrosionPollution.Read(P_0.Frame.Data, P_0.Frame.W, P_0.Frame.H, P_0.Cube.GetValueOrDefault(), TextReader.Read);
 	}
 
-	private static bool ObserveCorrosionReceipt(CorrosionAttempt P_0, DateTime P_1, bool P_2, Scene P_3, GameRobot P_4)
+	private static bool ObserveCorrosionReceipt(CorrosionAttempt batch, DateTime now, bool empty, Scene scene, GameRobot robot)
 	{
-		bool flag = P_2 & P_4.CorrosionBackpackOnly(P_3);
-		return P_0.ObserveEmpty(P_1, P_0.Receipt.MatchInFrame(P_0.SubmittedUtc, P_1, P_4.InCorrosion(P_3), P_3.Cube, flag, (!flag) ? (-1) : ReadCorrosionBalance(P_3), P_3.Frame.Data, P_3.Frame.W, P_3.Frame.H));
+		bool idle = empty && robot.CorrosionBackpackOnly(scene);
+		// Track the cube independently so a stable but unverified attempt can
+		// retire without authorising a second click or claiming consumption.
+		bool matches = batch.Receipt.MatchInFrame(batch.SubmittedUtc, now, robot.InCorrosion(scene),
+			scene.Cube, idle, idle ? ReadCorrosionBalance(scene) : -1, scene.Frame.Data, scene.Frame.W, scene.Frame.H);
+		return batch.ObserveEmpty(now, matches && batch.SameBag(scene, BagHash(scene)));
 	}
 
 	private void FinishUnverifiedCorrosion(CorrosionAttempt P_0, Scene P_1, DateTime P_2)
@@ -2057,16 +2272,36 @@ internal sealed class GameRobot
 		if (session.PendingCorrosion == null && !(P_1 < session.CorrosionRetryAfterUtc) && CorrosionBackpackOnly(P_0) && CorrosionSlots(P_0).Count == 0)
 		{
 			session.UnverifiedCorrosionBatches = null;
+			session.UpdateWatch();
 		}
+	}
+
+	private bool CubeBusy()
+	{
+		return session.PendingCraft != null || session.PendingCorrosion != null || session.CubeReturnPending || session.SpecialModePending;
 	}
 
 	private bool CanScheduleChest()
 	{
-		if (collectChests && session.PendingCraft == null && session.PendingCorrosion == null && !session.CubeReturnPending)
+		return collectChests && !CubeBusy();
+	}
+
+	private bool KeepProductionPage(Scene scene)
+	{
+		if (!CubeModeMenu.IsProduction(scene)) return false;
+		if (CubeBusy()) throw new RetryableOperationException("魔方有待核对操作，请从制作切回原页面。");
+		session.NeedsSort = true;
+		if (collectChests && DateTime.UtcNow >= session.SpaceRetryAfterUtc && ChestLocator.Find(scene.Frame, token) != null)
 		{
-			return true;
+			// A normal inventory pass closes the cube for storage. Measure space only.
+			int measureOnly = 2;
+			ScanInventory(ref measureOnly);
+			if (CubeModeMenu.IsProduction(NeedHero())) OpenWithMeasuredSpace();
+			session.SpaceRetryAfterUtc = session.Capacity.CanOpenChest ? DateTime.MinValue : DateTime.UtcNow.AddSeconds(15);
 		}
-		return false;
+		Say("保留魔方制作配方，暂停合成、腐蚀和入库。切回合成后自动恢复。" +
+			(!collectChests ? "" : session.Capacity.Known && !session.Capacity.CanOpenChest ? "空位不足，保留箱子。" : "有足够空位时继续开箱。"));
+		return true;
 	}
 
 	private void OpenWithMeasuredSpace()

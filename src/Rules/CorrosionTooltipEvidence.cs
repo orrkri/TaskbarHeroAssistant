@@ -197,9 +197,8 @@ public static class CorrosionTooltipEvidence
     }
 
     // Fractional vertical placement redistributes ink across adjacent rows.
-    // Compare each column of the full low-grade caption. This fallback only
-    // excludes equipment, never grants permission to store a higher grade.
-    private static bool LowGradeColumns(Bitmap crop, int row)
+    // Compare the three colour totals in every column of the entire caption.
+    private static bool GradeColumns(Bitmap crop, int row, int peak, int total)
     {
         if (crop.Width < 90 || crop.Height < 51 || labels.GetLength(0) < 36 ||
             labels.GetLength(1) < row * 16 + 15) return false;
@@ -214,10 +213,18 @@ public static class CorrosionTooltipEvidence
                 g += actual.G - expected.G;
                 b += actual.B - expected.B;
             }
-            if (Math.Abs(r) > 100 || Math.Abs(g) > 100 || Math.Abs(b) > 100) return false;
+            if (Math.Abs(r) > peak || Math.Abs(g) > peak || Math.Abs(b) > peak) return false;
             error += Math.Abs(r) + Math.Abs(g) + Math.Abs(b);
         }
-        return error <= 2800;
+        return error <= total;
+    }
+
+    // Additional evidence for an already selected backpack comparison. The
+    // caller must verify the title and read the same grade independently.
+    public static bool MatchesComparisonGrade(Bitmap crop, string grade)
+    {
+        int row = grade == "传奇级" ? 10 : grade == "不朽级" ? 11 : -1;
+        return labels != null && row >= 0 && GradeColumns(crop, row, 130, 3200);
     }
 
     // Native label rows 10 and 11 are the complete 传奇级 and 不朽级
@@ -234,8 +241,8 @@ public static class CorrosionTooltipEvidence
             if (Matches(crop,54+dx,36+dy,12,36,15)) return "罕见级";
             if (Matches(crop,54+dx,36+dy,13,36,15)) return "稀有级";
         }
-        if (LowGradeColumns(crop, 12)) return "罕见级";
-        if (LowGradeColumns(crop, 13)) return "稀有级";
+        if (GradeColumns(crop, 12, 100, 2800)) return "罕见级";
+        if (GradeColumns(crop, 13, 100, 2800)) return "稀有级";
         return null;
     }
 
