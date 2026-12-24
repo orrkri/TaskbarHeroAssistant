@@ -121,6 +121,55 @@ public static class MaterialSynthesisRegression
         Reset();Check(Approved(full),"nine matching material slots and corresponding recipe");
         Check(!Approved(gear)&&!Approved(menu)&&!Approved(bag)&&!Approved(idle)&&!Approved(mixed),"wrong source, category, missing or mixed ingredients denied");
         var recog=app.GetType("Recognition");
+        var material=recog.GetMethod("IsMaterial",All);
+        Check((bool)material.Invoke(null,new object[]{"蝎子毒刺\n罕见级\n0 雌 刻 材 料"}) &&
+            !(bool)material.Invoke(null,new object[]{"蝎子毒刺长剑\n罕见级\n0 雌 刻 材 料"}),
+            "exact scorpion sting title survives misread category without accepting a weapon suffix");
+        if(File.Exists(Path.Combine(folder,"v140-material-sting.png"))) {
+            Reset();sampleTooltip="sting";
+            string sting=(string)Run("HoverTextCore",new Rectangle(748,376,36,36),false,4);
+            Check((bool)material.Invoke(null,new object[]{sting}) &&
+                recog.GetMethod("TooltipGrade",All).Invoke(null,new object[]{sting}).ToString()=="Uncommon",
+                "recorded scorpion sting is an uncommon carving material");
+            Reset();
+        }
+        Check((bool)material.Invoke(null,new object[]{"木 乃 伊 绷 带\n传奇级\n雌刻材料"}) &&
+            !(bool)material.Invoke(null,new object[]{"木乃伊绷带长剑\n传奇级\n雌刻材料"}),
+            "only the exact bandage title identifies a material with a misread caption");
+        string bandage=Path.Combine(folder,"v140-material-bandage.png");
+        if(File.Exists(bandage)) {
+            Reset();sampleTooltip="bandage";
+            string text=(string)Run("HoverTextCore",new Rectangle(788,376,36,36),false,4);
+            Check((bool)material.Invoke(null,new object[]{text}) &&
+                recog.GetMethod("TooltipGrade",All).Invoke(null,new object[]{text}).ToString()=="Legendary",
+                "slot two bandage is a legendary carving material");
+            Check(!(bool)Run("FillMaterialBatch",cube)&&sends==0,"legendary bandage cannot authorize uncommon recipe");
+            foreach(string change in new[]{"unknown title","wrong icon","missing caption"}) {
+                using(var image=new Bitmap(bandage)) {
+                    using(var g=Graphics.FromImage(image)) {
+                        g.FillRectangle(Brushes.Black,681,278,28,16); // hide the last two title characters
+                        if(change=="wrong icon")g.FillRectangle(Brushes.Black,624,330,1,1);
+                        if(change=="missing caption")g.FillRectangle(Brushes.Black,635,325,54,15);
+                    }
+                    bool identified=false;
+                    try {
+                        string read=(string)recog.GetMethod("ReadSelectedTooltipCore",All).Invoke(null,
+                            new object[]{image,CancellationToken.None,false,4});
+                        identified=(bool)material.Invoke(null,new object[]{read});
+                    }
+                    catch(TargetInvocationException e) {
+                        if(e.InnerException.Message!="未能读清材料类别。")throw;
+                    }
+                    Check(identified==(change=="unknown title"),"carving requires icon and exact category line: "+change);
+                }
+            }
+            Reset();
+        } else Console.WriteLine("SKIP missing material bandage fixture");
+        using(var changed=new Bitmap(Path.Combine(folder,"v140-material-filled.png"))) {
+            changed.SetPixel(843,569,Color.White);
+            Check(!Approved(recog.GetMethod("Inspect",All).Invoke(vision,new[]{changed})),
+                "a mode change after material autofill blocks the batch");
+        }
         var gradeType=app.GetType("Grade");
         var allowed=recog.GetMethod("IsAllowed",All);
         Check(Enum.GetValues(gradeType).Cast<object>().All(g=>

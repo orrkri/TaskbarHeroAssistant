@@ -120,6 +120,8 @@ internal sealed partial class GameRobot
 		Click(new Point(cube.X + 95, cube.Y + 290), false, delegate
 		{
 			Scene fresh = See();
+			if (fresh.Cube == cube && !Recognition.SingleBatch(fresh.Frame, cube))
+				throw new RetryableOperationException(name + "自动填充前未确认单次合成模式，请检查魔方右下角开关。");
 			if (!SpecialReady(fresh, cube, accessory) || !EmptyGrid(fresh, cube))
 			{
 				SaveCubeRejection(fresh);
@@ -246,6 +248,11 @@ internal sealed partial class GameRobot
 		scene = See();
 		if (!scene.Cube.HasValue || !EmptyGrid(scene, scene.Cube.Value)) return false;
 		Point cube = scene.Cube.Value;
+		if (!Recognition.SingleBatch(scene.Frame, cube))
+		{
+			Say("未确认单次合成模式，请检查魔方右下角开关，暂缓" + (accessory ? "饰品" : "材料") + "合成。");
+			return false;
+		}
 		session.MaterialModePending = !accessory;
 		session.AccessoryModePending = accessory;
 		session.UpdateWatch();

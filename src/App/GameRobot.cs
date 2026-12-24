@@ -1256,6 +1256,8 @@ internal sealed partial class GameRobot
 				rejected = "未确认合成模式";
 			else if (!WarehouseChoice.BackpackOnly(fresh.Frame, cube, vision.Unchecked))
 				rejected = "未确认仅背包来源";
+			else if (!Recognition.SingleBatch(fresh.Frame, cube))
+				rejected = "未确认单次合成模式，请检查魔方右下角开关";
 			else if (!vision.AutofillEquipment(fresh.Frame, cube))
 			{
 				// Re-read a transient highlight without sending any input.
@@ -1290,6 +1292,11 @@ internal sealed partial class GameRobot
 		}
 		if (!WarehouseChoice.BackpackOnly(s.Frame, c, vision.Unchecked))
 			throw new RetryableOperationException("魔方材料来源发生变化，未填充。");
+		if (!Recognition.SingleBatch(s.Frame, c))
+		{
+			Say("未确认单次合成模式，请检查魔方右下角开关，暂缓装备合成。");
+			return;
+		}
 		int num = 0;
 		int num2 = -1;
 		for (int num3 = 0; num3 < 9; num3++)

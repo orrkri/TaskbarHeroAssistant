@@ -478,6 +478,16 @@ internal sealed class Recognition
 		return CheckIngredients(s, enabled, out grade, out hash);
 	}
 
+	// Match the left knob and 单次 caption together, or the two known
+	// pre-toggle backgrounds. Unknown modes must not consume another batch.
+	internal static bool SingleBatch(Pixels frame, Point cube)
+	{
+		ulong mode = frame.Hash(new Rectangle(cube.X + 185, cube.Y + 321, 86, 16));
+		// Returning from corrosion can light the knob without changing the caption.
+		if (mode == 528385496215612772UL || mode == 12450386094823758720UL) return true;
+		return mode == 18183405162949122294UL || mode == 6324628072163823777UL;
+	}
+
 	// Category and source are checked separately before calling this common
 	// nine-slot check. Never use a material preference to admit equipment.
 	internal string CheckIngredients(Scene s, bool[] enabled, out Grade grade, out ulong hash)
@@ -485,6 +495,7 @@ internal sealed class Recognition
 		Point value = s.Cube.Value;
 		grade = Grade.Unknown;
 		hash = 0;
+		if (!SingleBatch(s.Frame, value)) return "未确认单次合成模式，请检查魔方右下角开关";
 		Grade grade2 = Grade.Unknown;
 		int num = 0;
 		do
@@ -1004,7 +1015,18 @@ internal sealed class Recognition
 				if (!IsMaterial(material))
 				{
 					string title = ReadItemLine(crop, new Rectangle(8, 6, 204, 18), cancellation);
-					if (!IsMaterial(title)) throw new InvalidOperationException("未能读清材料类别。");
+					if (!IsMaterial(title))
+					{
+						// Full-panel OCR can turn 雕刻材料 into 雌刻材料. For an unfamiliar
+						// name require both the opaque icon and the exact isolated caption.
+						string header = Compact(material.Split('\n')[0]);
+						if (title.Length == 0 || EquipmentRules.IsKnownEquipment(title) || EquipmentRules.IsKnownEquipment(header)
+							|| EquipmentRules.IsWeaponOrArmor(title) || EquipmentRules.IsWeaponOrArmor(header)
+							|| new Pixels(crop).Hash(new Rectangle(56, 57, 12, 8)) != 12546552966922269739UL
+							|| ReadItemLine(crop, new Rectangle(54, 53, 130, 18), cancellation) != "雕刻材料")
+							throw new InvalidOperationException("未能读清材料类别。");
+						title += "\n雕刻材料";
+					}
 					material = title + "\n" + material;
 				}
 				string label = CorrosionTooltipEvidence.StorageGrade(crop);

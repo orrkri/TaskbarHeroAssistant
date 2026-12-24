@@ -377,6 +377,42 @@ public static class PlagueCapacityRegression
             var bright=Inspect(frame);
             Reset();current=idle;hoverFrame=bright;Process();
             Check(fills==1 && crafts==1 && chests==1 && scans==1,"bright hover fills once then crafts and opens");
+            string litPath=Path.Combine(directory,"v142-single-lit.png");
+            if (File.Exists(litPath))
+            using(var lit=new Bitmap(litPath)) {
+                var ready=Inspect(lit);
+                Check(Guard(ready)=="材料不足 9 件","single toggle after returning from corrosion accepts only the empty bag recipe");
+                Reset();current=idle;hoverFrame=ready;Process();
+                Check(fills==1 && crafts==1 && chests==1,"lit single toggle allows one fill then next chest");
+                using(var g=Graphics.FromImage(lit))g.FillRectangle(Brushes.Black,876,562,26,14);
+                Check(Guard(Inspect(lit)).Contains("单次"),"lit knob without single caption cannot authorize a batch");
+            }
+            string singlePath=Path.Combine(directory,"v142-single.png");
+            if (File.Exists(singlePath))
+            using(var single=new Bitmap(singlePath))
+            using(var changed=(Bitmap)frame.Clone()) {
+                Check(Guard(Inspect(single))=="未能确认包含仓库物品已关闭",
+                      "new single mode still rejects warehouse equipment");
+                CopyPixels(single,new Rectangle(831,557,94,24),changed,831,557);
+                var once=Inspect(changed);
+                Reset();current=idle;hoverFrame=once;Process();
+                Check(fills==1 && crafts==1 && chests==1,"single toggle allows one fill, craft and next chest");
+                using(var g=Graphics.FromImage(changed))g.FillRectangle(Brushes.Black,835,561,18,16);
+                var unknown=Inspect(changed);
+                // A hovered bright sword is only valid at autofill. Verify the recipe
+                // separately with the normal sword so the mode is the only change.
+                using(var normal=new Bitmap(path)) {
+                    CopyPixels(changed,new Rectangle(831,557,94,24),normal,831,557);
+                    string reason=Guard(Inspect(normal));
+                    Check(reason!=null && reason.Contains("单次"),"covered toggle blocks recipe confirmation: "+reason);
+                }
+                Reset();current=idle;hoverFrame=unknown;
+                try {Process(); throw new Exception("unknown toggle accepted");}
+                catch(TargetInvocationException e) {
+                    Check(e.InnerException is InvalidOperationException && fills==0 && crafts==0 && chests==0,
+                          "switch changed at hover blocks fill");
+                }
+            }
             using(var g=Graphics.FromImage(frame))g.FillRectangle(Brushes.Black,698,521,19,19);
             var hidden=Inspect(frame);
             Reset();current=idle;hoverFrame=hidden;nextHover=bright;Process();
